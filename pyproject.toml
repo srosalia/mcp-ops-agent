@@ -1,0 +1,40 @@
+[project]
+name = "mcp-ops-agent"
+version = "0.1.0"
+description = "Production-grade custom MCP server + human-in-the-loop B2B Lead Qualification & Support Ops Agent"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115.0,<1.0.0",
+    "uvicorn[standard]>=0.32.0,<1.0.0",
+    "pydantic>=2.9.0,<3.0.0",
+    "pydantic-settings>=2.6.0,<3.0.0",
+    "mcp>=1.2.0,<2.0.0",
+    "sqlalchemy>=2.0.35,<3.0.0",
+    "httpx>=0.27.0,<1.0.0",
+    "anthropic>=0.40.0,<1.0.0",
+    "openai>=1.55.0,<2.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.0,<9.0.0",
+    "pytest-asyncio>=0.24.0,<1.0.0",
+    "ruff>=0.7.0,<1.0.0",
+]
+
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
