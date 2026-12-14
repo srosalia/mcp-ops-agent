@@ -225,3 +225,161 @@ document.getElementById("refresh-approvals").addEventListener("click", loadAppro
 loadHealth();
 loadApprovals();
 loadMetrics();
+
+// --- Interactive Guided Tour (Back / Next / Exit) ---
+const tourBar = document.getElementById("tour-bar");
+const tourStepBadge = document.getElementById("tour-step-badge");
+const tourStepText = document.getElementById("tour-step-text");
+const tourBackBtn = document.getElementById("tour-back-btn");
+const tourNextBtn = document.getElementById("tour-next-btn");
+const tourExitBtn = document.getElementById("tour-exit-btn");
+const tourSpotlight = document.getElementById("tour-spotlight");
+const tourDiffModal = document.getElementById("tour-diff-modal");
+const startTourBtn = document.getElementById("start-tour-btn");
+
+const TOUR_STEPS = [
+  {
+    badge: "STEP 1 / 5",
+    text: "Click 'Live NPC Privacy Brief' and 'Run Agent' to read real notices from privacy.gov.ph.",
+    targetSelector: 'button.chip[data-prompt*="privacy.gov.ph"]',
+    showDiff: false,
+    danger: false,
+  },
+  {
+    badge: "STEP 2 / 5",
+    text: "Before → After: raw gov.ph XML/HTML is cleaned into typed JSON with SHA-256 and SQLite caching.",
+    targetSelector: null,
+    showDiff: true,
+    danger: false,
+  },
+  {
+    badge: "STEP 3 / 5",
+    text: "Write actions stop in Pending Approvals. Click 'Approve & Execute' to issue a one-time approval token.",
+    targetSelector: "#approvals-list",
+    showDiff: false,
+    danger: false,
+  },
+  {
+    badge: "STEP 4 / 5",
+    text: "Try 'Live GPPB Procurement Brief' (gppb.gov.ph), then click 'Reject' to stop an alert from sending.",
+    targetSelector: 'button.chip[data-prompt*="gppb.gov.ph"]',
+    showDiff: false,
+    danger: false,
+  },
+  {
+    badge: "STEP 5 / 5",
+    text: "Click 'Prompt Injection Test' and 'Run Agent' to see unsafe prompts blocked before the LLM runs.",
+    targetSelector: ".chip-danger",
+    showDiff: false,
+    danger: true,
+  },
+];
+
+let tourIndex = -1;
+
+function positionSpotlight(selector, isDanger) {
+  if (!selector) {
+    tourSpotlight.classList.remove("visible");
+    return;
+  }
+  const el = document.querySelector(selector);
+  if (!el) {
+    tourSpotlight.classList.remove("visible");
+    return;
+  }
+  el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  const rect = el.getBoundingClientRect();
+  const pad = 5;
+  tourSpotlight.classList.toggle("danger", Boolean(isDanger));
+  tourSpotlight.style.left = `${rect.left - pad}px`;
+  tourSpotlight.style.top = `${rect.top - pad}px`;
+  tourSpotlight.style.width = `${rect.width + pad * 2}px`;
+  tourSpotlight.style.height = `${rect.height + pad * 2}px`;
+  tourSpotlight.classList.add("visible");
+}
+
+async function loadTourDiff() {
+  const beforeEl = document.getElementById("tour-diff-before");
+  const afterEl = document.getElementById("tour-diff-after");
+  beforeEl.textContent = "Loading raw XML from privacy.gov.ph…";
+  afterEl.textContent = "Loading normalized JSON…";
+  try {
+    const [rawRes, cleanRes] = await Promise.all([
+      fetch("/api/sources/govph/raw?source=npc"),
+      fetch("/api/sources/govph?source=npc&limit=1"),
+    ]);
+    const rawData = await rawRes.json();
+    const cleanData = await cleanRes.json();
+    beforeEl.textContent = rawData.raw_snippet || "";
+    afterEl.textContent = JSON.stringify(
+      {
+        source_key: cleanData.source_key,
+        fetch_mode: cleanData.fetch_mode,
+        raw_sha256: `${String(cleanData.raw_sha256 || "").slice(0, 16)}...`,
+        stale: cleanData.stale,
+        item: cleanData.items?.[0] || null,
+      },
+      null,
+      2
+    );
+  } catch (err) {
+    beforeEl.textContent = `Could not load sample: ${err}`;
+  }
+}
+
+async function renderTourStep() {
+  if (tourIndex < 0 || tourIndex >= TOUR_STEPS.length) {
+    tourBar.classList.add("hidden");
+    tourDiffModal.classList.add("hidden");
+    tourSpotlight.classList.remove("visible");
+    return;
+  }
+  const step = TOUR_STEPS[tourIndex];
+  tourBar.classList.remove("hidden");
+  tourBar.classList.toggle("danger", Boolean(step.danger));
+  tourStepBadge.textContent = step.badge;
+  tourStepText.textContent = step.text;
+  tourBackBtn.disabled = tourIndex === 0;
+  tourNextBtn.textContent = tourIndex === TOUR_STEPS.length - 1 ? "Finish" : "Next →";
+
+  if (step.showDiff) {
+    tourSpotlight.classList.remove("visible");
+    tourDiffModal.classList.remove("hidden");
+    await loadTourDiff();
+  } else {
+    tourDiffModal.classList.add("hidden");
+    positionSpotlight(step.targetSelector, step.danger);
+  }
+}
+
+startTourBtn?.addEventListener("click", () => {
+  tourIndex = 0;
+  renderTourStep();
+});
+
+tourBackBtn?.addEventListener("click", () => {
+  if (tourIndex > 0) {
+    tourIndex -= 1;
+    renderTourStep();
+  }
+});
+
+tourNextBtn?.addEventListener("click", () => {
+  if (tourIndex < TOUR_STEPS.length - 1) {
+    tourIndex += 1;
+    renderTourStep();
+  } else {
+    tourIndex = -1;
+    renderTourStep();
+  }
+});
+
+tourExitBtn?.addEventListener("click", () => {
+  tourIndex = -1;
+  renderTourStep();
+});
+
+if (new URLSearchParams(window.location.search).get("tour") === "1") {
+  tourIndex = 0;
+  renderTourStep();
+}

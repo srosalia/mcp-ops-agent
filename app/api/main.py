@@ -135,6 +135,34 @@ def create_app(container: AppContainer | None = None) -> FastAPI:
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    @app.get("/api/sources/govph/raw")
+    async def get_govph_raw_sample(
+        source: str = Query(default="npc", description="One of: npc, gppb, official_gazette"),
+    ) -> dict[str, Any]:
+        import re
+        from app.adapters.govph_normalizer import GOVPH_SOURCES
+
+        key = source.strip().lower()
+        if key not in GOVPH_SOURCES:
+            raise HTTPException(status_code=400, detail=f"Unsupported gov.ph source '{source}'")
+        url = GOVPH_SOURCES[key]["url"]
+        snippet = (
+            "<item>\n"
+            "  <title>Public Notice XML/HTML Feed</title>\n"
+            f"  <link>{url}</link>\n"
+            "  <description><![CDATA[<p>Raw HTML markup &amp; entities...</p>]]></description>\n"
+            "</item>"
+        )
+        if state.govph_adapter.live_fetch:
+            try:
+                raw_xml = await state.govph_adapter._fetch_with_retries(url)
+                match = re.search(r"<item>[\s\S]*?</item>", raw_xml)
+                if match:
+                    snippet = match.group(0).strip()[:680] + "\n  ...\n</item>"
+            except Exception:
+                pass
+        return {"source_key": key, "source_url": url, "raw_snippet": snippet}
+
     web_dir = Path(__file__).resolve().parents[2] / "web"
     if web_dir.exists():
         app.mount("/static", StaticFiles(directory=str(web_dir)), name="static")
