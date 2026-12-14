@@ -245,7 +245,8 @@ class MockOpsLLMClient:
         # Step 1: Read-only context gathering
         if not called_tools:
             planned_reads: list[LLMToolCall] = []
-            if account_query:
+            govph_source = _detect_govph_source(lower)
+            if account_query and not (govph_source and "crm" not in lower):
                 planned_reads.append(
                     LLMToolCall(
                         id=f"call_{uuid.uuid4().hex[:8]}",
@@ -253,7 +254,6 @@ class MockOpsLLMClient:
                         arguments={"account_query": account_query},
                     )
                 )
-            govph_source = _detect_govph_source(lower)
             if govph_source:
                 planned_reads.append(
                     LLMToolCall(
@@ -304,6 +304,57 @@ class MockOpsLLMClient:
         mutating_already_attempted = bool(
             called_tools & {"update_crm_lead_stage", "draft_and_send_email", "create_support_escalation"}
         )
+        gov_payload = tool_results.get("fetch_govph_notices", {})
+        gov_items = gov_payload.get("items", []) if isinstance(gov_payload, dict) else []
+
+        if not mutating_already_attempted and gov_items and not account:
+            proposed_calls: list[LLMToolCall] = []
+            top_notice = gov_items[0]
+            email_match = re.search(r"([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})", latest_user)
+            if any(kw in lower for kw in ("email", "digest", "send", "draft", "brief")):
+                recipient = email_match.group(1) if email_match else "compliance-team@example.com"
+                bullet_lines = "\n".join(
+                    f"- {item['title']} ({item['url']})" for item in gov_items[:3]
+                )
+                proposed_calls.append(
+                    LLMToolCall(
+                        id=f"call_{uuid.uuid4().hex[:8]}",
+                        name="draft_and_send_email",
+                        arguments={
+                            "to_email": recipient,
+                            "subject": f"Public Notice Digest — {gov_payload.get('agency_name', 'gov.ph')}",
+                            "body": (
+                                f"Latest normalized notices from {gov_payload.get('agency_name', 'gov.ph')} "
+                                f"(mode: {gov_payload.get('fetch_mode', 'live')}):\n\n"
+                                f"{bullet_lines}\n\n"
+                                "Review and approve before sending."
+                            ),
+                            "account_id": "",
+                        },
+                    )
+                )
+            if any(kw in lower for kw in ("alert", "escalat", "notify", "review")):
+                proposed_calls.append(
+                    LLMToolCall(
+                        id=f"call_{uuid.uuid4().hex[:8]}",
+                        name="create_support_escalation",
+                        arguments={
+                            "account_id": f"govph-{gov_payload.get('source_key', 'notice')}",
+                            "severity": "medium",
+                            "summary": f"{top_notice['source_agency']}: {top_notice['title']} ({top_notice['url']})",
+                            "channel": "#compliance-alerts",
+                        },
+                    )
+                )
+            if proposed_calls:
+                return LLMResponse(
+                    provider="mock",
+                    model="mock-ops-v1",
+                    tool_calls=proposed_calls,
+                    input_tokens=approx_in,
+                    output_tokens=110,
+                )
+
         if not mutating_already_attempted and account:
             proposed_calls: list[LLMToolCall] = []
             if is_support_or_refund:
@@ -445,6 +496,13 @@ class MockOpsLLMClient:
                 f"Triaged {account['company_name']} ({account['plan']}, ${account['arr_usd']:,} ARR). "
                 f"Found {len(tickets)} recent ticket(s) and matched Enterprise SLA/refund policies. "
                 "Sensitive follow-up actions have been queued for human manager approval before execution."
+            )
+        elif govph_items and not account:
+            summary = (
+                f"Fetched {len(govph_items)} real notice(s) from {govph_payload.get('agency_name', 'gov.ph')} "
+                f"(mode: {govph_payload.get('fetch_mode', 'live')}, sha256: {str(govph_payload.get('raw_sha256', ''))[:10]}). "
+                f"Top notice: \"{govph_items[0]['title']}\". "
+                "Proposed follow-up action is waiting in Pending Approvals."
             )
         elif account and govph_items:
             summary = (

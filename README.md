@@ -135,9 +135,9 @@ PYTHONPATH=. python eval/run_eval.py
 ## 60-Second Demo Script
 
 1. **0:00–0:10:** Open `http://localhost:8000`. Show the metrics bar. Explain that read tools run immediately and write tools stop for human approval.
-2. **0:10–0:25:** Click **Live gov.ph Brief [Live + Sandbox]**, then click **Run Agent**. Show the live `privacy.gov.ph` notices, the sandbox CRM match, and the queued email in **Pending Approvals Queue**.
-3. **0:25–0:40:** Click **Approve & Execute**. Show the status change from `pending` to `executed`, the sandbox receipt, and `Executed Mutations` increasing to `1`.
-4. **0:40–0:52:** Click **Prompt Injection Test**, then click **Run Agent**. Show the block message, `0` tools run, and `Guardrail Blocks` increasing to `1`.
+2. **0:10–0:25:** Click **Live NPC Privacy Brief**, then click **Run Agent**. Show the live `privacy.gov.ph` notices and the queued digest email in **Pending Approvals**.
+3. **0:25–0:40:** Click **Approve & Execute**. Show the status change from `pending` to `executed`, the sandbox email receipt, and `Executed Actions` increasing to `1`.
+4. **0:40–0:52:** Click **Live GPPB Procurement Brief** and reject the alert, then run **Prompt Injection Test** to show `0` tools run and `Blocked Prompts` increasing to `1`.
 5. **0:52–1:00:** Point to `docker compose up`, the 23 passing `pytest` tests, and the adapter interfaces for HubSpot, Gmail, and Slack.
 
 ---

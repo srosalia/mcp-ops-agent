@@ -89,12 +89,12 @@ def test_govph_rest_endpoint_and_agent_tool_flow(api_client: TestClient) -> None
     bad = api_client.get("/api/sources/govph?source=unknown_agency")
     assert bad.status_code == 400
 
-    # End-to-end agent chat calling fetch_govph_notices + queuing compliance briefing email
+    # End-to-end agent chat calling fetch_govph_notices (100% real gov.ph data, no CRM needed)
     chat = api_client.post(
         "/api/chat",
         json={
             "session_id": "govph-e2e",
-            "message": "Fetch the latest NPC data privacy notices from privacy.gov.ph, cross-check Veridian BioLabs in our CRM, and draft a compliance briefing email.",
+            "message": "Fetch the latest NPC data privacy notices from privacy.gov.ph and draft an internal compliance digest email for compliance-team@example.com.",
             "actor_role": "ops_agent",
         },
     )
@@ -102,6 +102,6 @@ def test_govph_rest_endpoint_and_agent_tool_flow(api_client: TestClient) -> None
     data = chat.json()
     tool_names = {t["tool_name"] for t in data["tool_trace"]}
     assert "fetch_govph_notices" in tool_names
-    assert "get_crm_account" in tool_names
     assert "draft_and_send_email" in tool_names
+    assert "get_crm_account" not in tool_names
     assert any("privacy.gov.ph" in c for c in data["output"]["citations"])
