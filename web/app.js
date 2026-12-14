@@ -1,0 +1,222 @@
+const sessionId = "demo-" + Math.random().toString(36).slice(2, 10);
+let lastRunCost = 0;
+
+const chatFeed = document.getElementById("chat-feed");
+const chatForm = document.getElementById("chat-form");
+const chatInput = document.getElementById("chat-input");
+const sendBtn = document.getElementById("send-btn");
+const roleSelect = document.getElementById("role-select");
+const approvalsList = document.getElementById("approvals-list");
+const traceList = document.getElementById("trace-list");
+const traceRunId = document.getElementById("trace-run-id");
+const providerPill = document.getElementById("provider-pill");
+
+function escapeHtml(str) {
+  return String(str)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+async function loadHealth() {
+  try {
+    const res = await fetch("/health");
+    const data = await res.json();
+    providerPill.textContent = `Provider: ${data.provider} · DB: ${data.database}`;
+  } catch {
+    providerPill.textContent = "Provider: offline";
+  }
+}
+
+async function loadMetrics() {
+  const res = await fetch("/api/metrics");
+  const m = await res.json();
+  document.getElementById("m-runs").textContent = m.total_runs;
+  document.getElementById("m-pending").textContent = m.approvals_pending;
+  document.getElementById("m-executed").textContent = m.approvals_executed;
+  document.getElementById("m-blocks").textContent = m.guardrail_blocks;
+  document.getElementById("m-cost").textContent =
+    `$${lastRunCost.toFixed(4)} / $${Number(m.total_estimated_cost_usd || 0).toFixed(4)}`;
+}
+
+async function loadApprovals() {
+  const res = await fetch("/api/approvals?limit=20");
+  const items = await res.json();
+  if (!items.length) {
+    approvalsList.innerHTML = `<p class="muted">No queued actions yet.</p>`;
+    return;
+  }
+
+  approvalsList.innerHTML = items
+    .map((item) => {
+      const isPending = item.status === "pending";
+      const badgeClass =
+        item.status === "executed"
+          ? "badge-ok"
+          : item.status === "pending"
+            ? "badge-pending"
+            : "badge-danger";
+
+      const actionsHtml = isPending
+        ? `<div class="action-row">
+             <button class="btn-approve" data-id="${escapeHtml(item.id)}" data-decision="approve">Approve &amp; Execute</button>
+             <button class="btn-reject" data-id="${escapeHtml(item.id)}" data-decision="reject">Reject</button>
+           </div>`
+        : item.execution_result
+          ? `<pre class="code-block">${escapeHtml(JSON.stringify(item.execution_result, null, 2))}</pre>`
+          : `<p class="muted" style="margin-top:6px;">Decided by ${escapeHtml(item.decided_by || "reviewer")}</p>`;
+
+      return `
+        <div class="card-item ${isPending ? "card-pending" : ""}">
+          <div class="card-head">
+            <strong class="mono">${escapeHtml(item.tool_name)}</strong>
+            <span class="badge ${badgeClass}">${escapeHtml(item.status)}</span>
+          </div>
+          <div class="muted">Risk: <strong>${escapeHtml(item.risk_level)}</strong> · ID: <span class="mono">${escapeHtml(item.id.slice(0, 8))}</span></div>
+          <pre class="code-block">${escapeHtml(JSON.stringify(item.arguments, null, 2))}</pre>
+          ${actionsHtml}
+        </div>
+      `;
+    })
+    .join("");
+
+  approvalsList.querySelectorAll("button[data-decision]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = btn.getAttribute("data-id");
+      const decision = btn.getAttribute("data-decision");
+      btn.disabled = true;
+      await fetch(`/api/approvals/${id}/decide`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          decision,
+          reviewer_id: "ops-manager-ui",
+          reviewer_role: "ops_manager",
+          note: `${decision}d via Ops Console`,
+        }),
+      });
+      await Promise.all([loadApprovals(), loadMetrics()]);
+    });
+  });
+}
+
+function renderTrace(runId, trace) {
+  traceRunId.textContent = runId;
+  if (!trace || !trace.length) {
+    traceList.innerHTML = `<p class="muted">No MCP tools invoked on this run (blocked before LLM).</p>`;
+    return;
+  }
+
+  traceList.innerHTML = trace
+    .map((step) => {
+      let badgeClass = "badge-ok";
+      if (step.status === "queued_for_approval") badgeClass = "badge-pending";
+      if (step.status.startsWith("blocked") || step.status === "error") badgeClass = "badge-danger";
+      return `
+        <div class="card-item">
+          <div class="card-head">
+            <strong class="mono">${escapeHtml(step.tool_name)}</strong>
+            <span class="badge ${badgeClass}">${escapeHtml(step.status.replaceAll("_", " "))}</span>
+          </div>
+          <div>${escapeHtml(step.result_summary)} <span class="muted">(${step.latency_ms} ms)</span></div>
+          <pre class="code-block">${escapeHtml(JSON.stringify(step.arguments, null, 2))}</pre>
+        </div>
+      `;
+    })
+    .join("");
+}
+
+function appendMessage(html, cls) {
+  const empty = chatFeed.querySelector(".empty-state");
+  if (empty) empty.remove();
+  const div = document.createElement("div");
+  div.className = `msg ${cls}`;
+  div.innerHTML = html;
+  chatFeed.appendChild(div);
+  chatFeed.scrollTop = chatFeed.scrollHeight;
+}
+
+async function sendPrompt(message) {
+  appendMessage(`<strong>You (${escapeHtml(roleSelect.value)}):</strong><br/>${escapeHtml(message)}`, "msg-user");
+  sendBtn.disabled = true;
+  try {
+    const res = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        session_id: sessionId,
+        message,
+        actor_role: roleSelect.value,
+        actor_id: "console-user",
+      }),
+    });
+    const data = await res.json();
+    const out = data.output;
+    const m = data.metrics;
+    lastRunCost = Number(m.estimated_cost_usd || 0);
+    document.getElementById("m-latency").textContent = `${m.latency_ms} ms`;
+
+    const isBlocked = out.intent === "blocked_injection";
+    const qualHtml = out.qualification
+      ? `<div class="qual-box">
+           <strong>${escapeHtml(out.qualification.company_name || "Account")}</strong>
+           · Tier: <strong>${escapeHtml(out.qualification.tier)}</strong>
+           · Fit Score: <strong>${out.qualification.fit_score}/100</strong>
+           · Recommended Stage: <strong>${escapeHtml(out.qualification.recommended_stage || "—")}</strong>
+           <br/><span class="muted">${escapeHtml((out.qualification.key_signals || []).join(" · "))}</span>
+         </div>`
+      : "";
+
+    const citationsHtml =
+      out.citations && out.citations.length
+        ? `<div class="muted" style="margin-top:6px;">Citations: ${escapeHtml(out.citations.join(" | "))}</div>`
+        : "";
+
+    const flagsHtml =
+      out.guardrail_flags && out.guardrail_flags.length
+        ? `<div style="margin-top:6px;"><span class="badge badge-danger">Guardrails: ${escapeHtml(out.guardrail_flags.join(", "))}</span></div>`
+        : "";
+
+    appendMessage(
+      `<div class="msg-meta">
+         <span class="badge ${isBlocked ? "badge-danger" : "badge-ok"}">${escapeHtml(out.intent)}</span>
+         <span>Confidence: ${Math.round(out.confidence * 100)}%</span>
+         <span>Tokens: ${m.total_tokens}</span>
+         <span>Latency: ${m.latency_ms} ms</span>
+         <span>Est. Cost: $${lastRunCost.toFixed(5)}</span>
+       </div>
+       <div>${escapeHtml(out.summary)}</div>
+       ${qualHtml}
+       ${citationsHtml}
+       ${flagsHtml}`,
+      isBlocked ? "msg-blocked" : "msg-agent"
+    );
+
+    renderTrace(data.run_id, data.tool_trace);
+    await Promise.all([loadApprovals(), loadMetrics()]);
+  } finally {
+    sendBtn.disabled = false;
+  }
+}
+
+chatForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const text = chatInput.value.trim();
+  if (!text) return;
+  chatInput.value = "";
+  await sendPrompt(text);
+});
+
+document.querySelectorAll(".chip[data-prompt]").forEach((chip) => {
+  chip.addEventListener("click", () => {
+    chatInput.value = chip.getAttribute("data-prompt");
+    chatInput.focus();
+  });
+});
+
+document.getElementById("refresh-approvals").addEventListener("click", loadApprovals);
+
+loadHealth();
+loadApprovals();
+loadMetrics();
