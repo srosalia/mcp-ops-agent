@@ -14,7 +14,11 @@ COPY app ./app
 COPY web ./web
 COPY eval ./eval
 
-RUN mkdir -p /app/data
+RUN useradd --create-home --uid 10001 appuser && \
+    mkdir -p /app/data && \
+    chown -R appuser:appuser /app
+
+USER appuser
 
 EXPOSE 8000
 

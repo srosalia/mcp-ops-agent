@@ -262,14 +262,15 @@ class MockOpsLLMClient:
                         arguments={"source_key": govph_source, "query": latest_user[:120], "limit": 3},
                     )
                 )
-            kb_query = _build_kb_query(lower)
-            planned_reads.append(
-                LLMToolCall(
-                    id=f"call_{uuid.uuid4().hex[:8]}",
-                    name="search_knowledge_base",
-                    arguments={"query": kb_query, "limit": 2},
+            if not (govph_source and "crm" not in lower):
+                kb_query = _build_kb_query(lower)
+                planned_reads.append(
+                    LLMToolCall(
+                        id=f"call_{uuid.uuid4().hex[:8]}",
+                        name="search_knowledge_base",
+                        arguments={"query": kb_query, "limit": 2},
+                    )
                 )
-            )
             return LLMResponse(
                 provider="mock",
                 model="mock-ops-v1",

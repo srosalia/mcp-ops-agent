@@ -48,6 +48,8 @@ async function loadApprovals() {
     return;
   }
 
+  const canApprove = roleSelect.value === "ops_manager";
+
   approvalsList.innerHTML = items
     .map((item) => {
       const isPending = item.status === "pending";
@@ -59,10 +61,17 @@ async function loadApprovals() {
             : "badge-danger";
 
       const actionsHtml = isPending
-        ? `<div class="action-row">
-             <button class="btn-approve" data-id="${escapeHtml(item.id)}" data-decision="approve">Approve &amp; Execute</button>
-             <button class="btn-reject" data-id="${escapeHtml(item.id)}" data-decision="reject">Reject</button>
-           </div>`
+        ? canApprove
+          ? `<div class="action-row">
+               <button class="btn-approve" data-id="${escapeHtml(item.id)}" data-decision="approve">Approve &amp; Execute</button>
+               <button class="btn-reject" data-id="${escapeHtml(item.id)}" data-decision="reject">Reject</button>
+             </div>`
+          : `<div class="action-row rbac-notice">
+               <button class="btn-approve" disabled title="Requires ops_manager role">Approve &amp; Execute</button>
+               <button class="btn-reject" disabled title="Requires ops_manager role">Reject</button>
+               <button type="button" class="btn-ghost switch-mgr-btn">Switch to ops_manager</button>
+             </div>
+             <p class="muted" style="margin-top:4px;">RBAC: current role <strong>${escapeHtml(roleSelect.value)}</strong> cannot approve write actions.</p>`
         : item.execution_result
           ? `<pre class="code-block">${escapeHtml(JSON.stringify(item.execution_result, null, 2))}</pre>`
           : `<p class="muted" style="margin-top:6px;">Decided by ${escapeHtml(item.decided_by || "reviewer")}</p>`;
@@ -86,17 +95,28 @@ async function loadApprovals() {
       const id = btn.getAttribute("data-id");
       const decision = btn.getAttribute("data-decision");
       btn.disabled = true;
-      await fetch(`/api/approvals/${id}/decide`, {
+      const resp = await fetch(`/api/approvals/${id}/decide`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           decision,
-          reviewer_id: "ops-manager-ui",
-          reviewer_role: "ops_manager",
+          reviewer_id: `${roleSelect.value}-ui`,
+          reviewer_role: roleSelect.value,
           note: `${decision}d via Ops Console`,
         }),
       });
+      if (!resp.ok) {
+        const err = await resp.json().catch(() => ({ detail: "Permission denied" }));
+        alert(err.detail || "Action not permitted for current role.");
+      }
       await Promise.all([loadApprovals(), loadMetrics()]);
+    });
+  });
+
+  approvalsList.querySelectorAll(".switch-mgr-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      roleSelect.value = "ops_manager";
+      loadApprovals();
     });
   });
 }
@@ -221,6 +241,7 @@ document.querySelectorAll(".chip[data-prompt]").forEach((chip) => {
 });
 
 document.getElementById("refresh-approvals").addEventListener("click", loadApprovals);
+roleSelect.addEventListener("change", loadApprovals);
 
 loadHealth();
 loadApprovals();

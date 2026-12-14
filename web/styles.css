@@ -683,6 +683,17 @@ body.tour-active {
   cursor: pointer;
 }
 
+.btn-approve:disabled,
+.btn-reject:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.rbac-notice {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
 .code-block {
   margin: 6px 0 0;
   padding: 8px;

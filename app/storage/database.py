@@ -4,11 +4,11 @@ import hashlib
 import hmac
 import json
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import Boolean, DateTime, Float, Integer, String, Text, create_engine, desc, select
+from sqlalchemy import Boolean, DateTime, Float, Integer, String, Text, create_engine, desc, select, update
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
 from app.models import (
@@ -50,6 +50,7 @@ class ApprovalRequestRow(Base):
     decided_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
     decision_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     approval_token: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    token_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     token_used: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     execution_result_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
@@ -212,6 +213,7 @@ class OpsDatabase:
                 row.status = ApprovalStatus.APPROVED.value
                 token = sign_approval_token(row.id, row.args_hash, self.approval_secret)
                 row.approval_token = token
+                row.token_expires_at = utc_now() + timedelta(minutes=15)
             else:
                 row.status = ApprovalStatus.REJECTED.value
             db.commit()
@@ -225,8 +227,9 @@ class OpsDatabase:
         tool_name: str,
         arguments: dict[str, Any],
     ) -> ApprovalRecordView:
-        """Deterministically verify an approval token matches tool+args and has not been replayed."""
+        """Atomically verify and consume a single-use, time-bounded approval token."""
         expected_hash = canonical_args_hash(tool_name, arguments)
+        now = utc_now()
         with self._session() as db:
             stmt = select(ApprovalRequestRow).where(ApprovalRequestRow.approval_token == approval_token)
             row = db.scalars(stmt).first()
@@ -236,14 +239,34 @@ class OpsDatabase:
                 raise PermissionError(f"Approval token is not in approved state (status={row.status})")
             if row.token_used:
                 raise PermissionError("Approval token has already been consumed (replay blocked)")
+            if row.token_expires_at is not None:
+                expires = (
+                    row.token_expires_at.replace(tzinfo=timezone.utc)
+                    if row.token_expires_at.tzinfo is None
+                    else row.token_expires_at
+                )
+                if now > expires:
+                    raise PermissionError("Approval token has expired (TTL exceeded)")
             if row.tool_name != tool_name or row.args_hash != expected_hash:
                 raise PermissionError("Approval token does not match requested tool or arguments")
             expected_sig = sign_approval_token(row.id, row.args_hash, self.approval_secret)
             if not hmac.compare_digest(expected_sig, approval_token):
                 raise PermissionError("Approval token signature verification failed")
 
-            row.token_used = True
-            row.updated_at = utc_now()
+            # Atomic conditional consume prevents concurrent double-execution (TOCTOU safe)
+            consume_stmt = (
+                update(ApprovalRequestRow)
+                .where(
+                    ApprovalRequestRow.id == row.id,
+                    ApprovalRequestRow.status == ApprovalStatus.APPROVED.value,
+                    ApprovalRequestRow.token_used.is_(False),
+                )
+                .values(token_used=True, updated_at=now)
+            )
+            res = db.execute(consume_stmt)
+            if res.rowcount != 1:
+                db.rollback()
+                raise PermissionError("Approval token has already been consumed (replay blocked)")
             db.commit()
             db.refresh(row)
             return self._to_approval_view(row)

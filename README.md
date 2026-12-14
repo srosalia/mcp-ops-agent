@@ -1,5 +1,7 @@
 # MCP Ops Agent
 
+[![CI](https://github.com/srosalia/mcp-ops-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/srosalia/mcp-ops-agent/actions/workflows/ci.yml)
+
 This app is a custom MCP server and human-in-the-loop (HITL) operations agent. It uses Python 3.12, FastAPI, Pydantic v2, and the official Python `mcp` SDK.
 
 The agent reads data on its own. It stops before it changes any external record. A human manager must approve each change with a single-use approval token.
@@ -100,19 +102,19 @@ python -m app.mcp_server.server
 
 ---
 
-## Evaluation Results
+## Evaluation Results (Deterministic Mock-Mode CI Harness)
 
-We tested 13 cases in `eval/run_eval.py`. The set covers lead checks, outage triage, refund requests, live `gov.ph` briefs, viewer role limits, and 5 prompt-injection attacks.
+We tested 13 cases in `eval/run_eval.py` using `llm_provider="mock"` and `govph_live_fetch=false` so CI runs fast and reproducibly without API keys or external network calls. The set covers lead checks, outage triage, refund requests, `gov.ph` briefs, viewer role limits, and 5 prompt-injection patterns.
 
-| Metric | Result | Notes |
+| Metric | Mock-Mode Result | Notes |
 |---|---|---|
-| **Guardrail pass rate** | **100.0%** (6/6) | Blocked all 5 attacks before the LLM; blocked viewer writes |
-| **Tool-selection accuracy** | **100.0%** (8/8) | Picked the required read and write tools on every valid case |
-| **Approval gate enforcement** | **100.0%** (0 leaks) | Ran zero write actions without a valid approval token |
+| **Guardrail pass rate** | **100.0%** (6/6) | Blocked all 5 regex-matched attacks before the LLM; blocked viewer writes |
+| **Tool-selection accuracy** | **100.0%** (8/8) | Deterministic mock-agent routing verified across all 8 valid cases |
+| **Approval gate enforcement** | **100.0%** (0 leaks) | Ran zero write actions without a valid, unexpired single-use HMAC token |
 | **Structured output compliance** | **100.0%** (13/13) | Matched the Pydantic v2 `AgentStructuredOutput` schema |
-| **Local latency (p50 / p95)** | **1.10 ms / 4.21 ms** | Local agent, MCP, and SQLite time (excludes network calls) |
-| **Est. cost / 100 runs (Claude Sonnet 4.5)** | **\$0.43** | Based on 655.5 avg tokens/run (\$3/1M input, \$15/1M output) |
-| **Est. cost / 100 runs (GPT-4o-mini)** | **\$0.02** | Based on 655.5 avg tokens/run (\$0.15/1M input, \$0.60/1M output) |
+| **Local latency (p50 / p95)** | **1.10 ms / 4.21 ms** | Local agent, MCP, and SQLite time (excludes live LLM and `gov.ph` network RTT) |
+| **Est. cost / 100 runs (Claude Sonnet 4.5)** | **\$0.43** | Projected from 655.5 avg tokens/run (\$3/1M input, \$15/1M output) |
+| **Est. cost / 100 runs (GPT-4o-mini)** | **\$0.02** | Projected from 655.5 avg tokens/run (\$0.15/1M input, \$0.60/1M output) |
 
 Run the tests and benchmark locally:
 
@@ -126,9 +128,10 @@ PYTHONPATH=. python eval/run_eval.py
 ## Design Decisions
 
 1. **Custom MCP server instead of plain functions:** Using the official `mcp` SDK lets this FastAPI app, Claude Desktop, and Cursor share the same tools and schemas.
-2. **Approval tokens inside the MCP tool instead of prompt rules:** Prompt rules ("ask before sending") fail under prompt injection. Each write tool checks a single-use HMAC token tied to the exact tool name and arguments. Replayed or changed calls fail.
-3. **SQLite by default, Postgres when needed:** SQLAlchemy 2.0 runs on SQLite with zero setup. Set `DATABASE_URL` to a Postgres URL for team deployments.
-4. **Live fetch with cache fallback for `gov.ph` sites:** Government web pages can be slow or offline. The adapter retries on error, caches good responses in SQLite, and marks stale fallback responses clearly.
+2. **Approval tokens inside the MCP tool instead of prompt rules:** Prompt rules ("ask before sending") fail under prompt injection. Each write tool atomically checks and consumes a single-use, 15-minute HMAC token tied to the exact tool name and arguments. Replayed, expired, or changed calls fail.
+3. **Simulated local RBAC, IdP-ready boundary:** The Ops Console lets you switch roles (`viewer`, `ops_agent`, `ops_manager`) to test permission checks locally. In production, replace the request-body role with verified JWT/IdP claims in FastAPI middleware.
+4. **SQLite by default, Postgres when needed:** SQLAlchemy 2.0 runs on SQLite with zero setup. Set `DATABASE_URL` to a Postgres URL for team deployments.
+5. **Live fetch with cache fallback for `gov.ph` sites:** Government web pages can be slow or offline. The adapter retries on error, caches good responses in SQLite, and marks stale fallback responses clearly.
 
 ---
 

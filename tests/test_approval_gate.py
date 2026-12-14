@@ -115,3 +115,55 @@ async def test_rejected_approval_never_executes(isolated_container: AppContainer
     assert decided.status == ApprovalStatus.REJECTED
     assert token is None
     assert len(isolated_container.adapters.email.sent_emails) == 0
+
+
+@pytest.mark.asyncio
+async def test_expired_approval_token_is_rejected(isolated_container: AppContainer) -> None:
+    from datetime import timedelta
+    from sqlalchemy import update
+    from app.models import utc_now
+    from app.storage.database import ApprovalRequestRow
+
+    gate = isolated_container.approval_gate
+    db = isolated_container.db
+
+    approval = gate.queue_action(
+        run_id="run_test_exp",
+        session_id="sess_exp",
+        tool_name="create_support_escalation",
+        arguments={
+            "account_id": "govph-npc",
+            "severity": "medium",
+            "summary": "Review advisory",
+            "channel": "#compliance-alerts",
+        },
+        reason="Test TTL expiry",
+        requested_by="ops-agent-1",
+    )
+    _, token = db.decide_approval(
+        approval_id=approval.id,
+        approve=True,
+        reviewer_id="manager-1",
+    )
+    assert token is not None
+
+    # Force token expiry in the past
+    with db._session() as sess:
+        sess.execute(
+            update(ApprovalRequestRow)
+            .where(ApprovalRequestRow.id == approval.id)
+            .values(token_expires_at=utc_now() - timedelta(minutes=1))
+        )
+        sess.commit()
+
+    with pytest.raises(ApprovalRequiredError, match="expired"):
+        await isolated_container.mcp_bridge.call_tool(
+            "create_support_escalation",
+            {
+                "account_id": "govph-npc",
+                "severity": "medium",
+                "summary": "Review advisory",
+                "channel": "#compliance-alerts",
+                "approval_token": token,
+            },
+        )
