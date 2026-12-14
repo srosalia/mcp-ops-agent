@@ -276,26 +276,96 @@ const TOUR_STEPS = [
 ];
 
 let tourIndex = -1;
+let activeSpotSelector = null;
+let activeSpotDanger = false;
+let spotRafId = null;
+let tourObserver = null;
 
-function positionSpotlight(selector, isDanger) {
-  if (!selector) {
+function hideSpotlight() {
+  tourSpotlight.classList.remove("visible", "danger");
+  tourSpotlight.style.top = "-9999px";
+  tourSpotlight.style.left = "-9999px";
+  tourSpotlight.style.width = "0px";
+  tourSpotlight.style.height = "0px";
+}
+
+function syncSpotlight() {
+  spotRafId = null;
+  if (tourIndex < 0 || !activeSpotSelector) {
+    hideSpotlight();
+    return;
+  }
+  const el = document.querySelector(activeSpotSelector);
+  if (!el) {
+    hideSpotlight();
+    return;
+  }
+  const rect = el.getBoundingClientRect();
+  const barRect = tourBar.getBoundingClientRect();
+  const maxBottom = tourBar.classList.contains("hidden")
+    ? window.innerHeight - 8
+    : barRect.top - 10;
+
+  const visibleTop = Math.max(rect.top, 8);
+  const visibleBottom = Math.min(rect.bottom, maxBottom);
+  if (visibleBottom - visibleTop < 16 || rect.right < 0 || rect.left > window.innerWidth) {
     tourSpotlight.classList.remove("visible");
+    return;
+  }
+
+  const pad = 5;
+  tourSpotlight.classList.toggle("danger", Boolean(activeSpotDanger));
+  tourSpotlight.style.left = `${Math.max(4, rect.left - pad)}px`;
+  tourSpotlight.style.top = `${Math.max(4, visibleTop - pad)}px`;
+  tourSpotlight.style.width = `${rect.width + pad * 2}px`;
+  tourSpotlight.style.height = `${visibleBottom - visibleTop + pad * 2}px`;
+  tourSpotlight.classList.add("visible");
+}
+
+function scheduleSpotlightSync() {
+  if (spotRafId !== null) return;
+  spotRafId = window.requestAnimationFrame(syncSpotlight);
+}
+
+function startTourTracking() {
+  window.addEventListener("scroll", scheduleSpotlightSync, { capture: true, passive: true });
+  window.addEventListener("resize", scheduleSpotlightSync, { passive: true });
+  if (!tourObserver) {
+    tourObserver = new MutationObserver(scheduleSpotlightSync);
+    if (approvalsList) tourObserver.observe(approvalsList, { childList: true, subtree: true });
+    if (chatFeed) tourObserver.observe(chatFeed, { childList: true, subtree: true });
+  }
+}
+
+function stopTourTracking() {
+  window.removeEventListener("scroll", scheduleSpotlightSync, { capture: true });
+  window.removeEventListener("resize", scheduleSpotlightSync);
+  if (tourObserver) {
+    tourObserver.disconnect();
+    tourObserver = null;
+  }
+  if (spotRafId !== null) {
+    window.cancelAnimationFrame(spotRafId);
+    spotRafId = null;
+  }
+}
+
+function focusAndSpotlight(selector, isDanger) {
+  activeSpotSelector = selector;
+  activeSpotDanger = Boolean(isDanger);
+  if (!selector) {
+    hideSpotlight();
     return;
   }
   const el = document.querySelector(selector);
   if (!el) {
-    tourSpotlight.classList.remove("visible");
+    hideSpotlight();
     return;
   }
-  el.scrollIntoView({ behavior: "smooth", block: "nearest" });
-  const rect = el.getBoundingClientRect();
-  const pad = 5;
-  tourSpotlight.classList.toggle("danger", Boolean(isDanger));
-  tourSpotlight.style.left = `${rect.left - pad}px`;
-  tourSpotlight.style.top = `${rect.top - pad}px`;
-  tourSpotlight.style.width = `${rect.width + pad * 2}px`;
-  tourSpotlight.style.height = `${rect.height + pad * 2}px`;
-  tourSpotlight.classList.add("visible");
+  // Scroll synchronously before measuring so coordinates never lag
+  el.scrollIntoView({ behavior: "auto", block: "center" });
+  syncSpotlight();
+  scheduleSpotlightSync();
 }
 
 async function loadTourDiff() {
@@ -329,11 +399,17 @@ async function loadTourDiff() {
 
 async function renderTourStep() {
   if (tourIndex < 0 || tourIndex >= TOUR_STEPS.length) {
+    activeSpotSelector = null;
+    stopTourTracking();
+    document.body.classList.remove("tour-active");
     tourBar.classList.add("hidden");
     tourDiffModal.classList.add("hidden");
-    tourSpotlight.classList.remove("visible");
+    hideSpotlight();
     return;
   }
+  document.body.classList.add("tour-active");
+  startTourTracking();
+
   const step = TOUR_STEPS[tourIndex];
   tourBar.classList.remove("hidden");
   tourBar.classList.toggle("danger", Boolean(step.danger));
@@ -343,12 +419,13 @@ async function renderTourStep() {
   tourNextBtn.textContent = tourIndex === TOUR_STEPS.length - 1 ? "Finish" : "Next →";
 
   if (step.showDiff) {
-    tourSpotlight.classList.remove("visible");
+    activeSpotSelector = null;
+    hideSpotlight();
     tourDiffModal.classList.remove("hidden");
     await loadTourDiff();
   } else {
     tourDiffModal.classList.add("hidden");
-    positionSpotlight(step.targetSelector, step.danger);
+    focusAndSpotlight(step.targetSelector, step.danger);
   }
 }
 

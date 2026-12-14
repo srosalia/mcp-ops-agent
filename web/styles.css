@@ -401,6 +401,17 @@ body {
   filter: brightness(0.96);
 }
 
+body.tour-active {
+  padding-bottom: 120px;
+}
+
+.composer,
+.chip,
+.card-item,
+#approvals-list {
+  scroll-margin-bottom: 124px;
+}
+
 .tour-spotlight {
   position: fixed;
   z-index: 900;
@@ -409,7 +420,11 @@ body {
   box-shadow: 0 0 0 6px rgba(201, 242, 221, 0.75), 0 8px 24px rgba(36, 72, 223, 0.25);
   pointer-events: none;
   opacity: 0;
-  transition: top 240ms ease, left 240ms ease, width 240ms ease, height 240ms ease, opacity 200ms ease;
+  top: -9999px;
+  left: -9999px;
+  width: 0;
+  height: 0;
+  transition: opacity 160ms ease;
 }
 
 .tour-spotlight.visible {
@@ -430,8 +445,8 @@ body {
   justify-content: center;
   background: rgba(21, 37, 81, 0.72);
   backdrop-filter: blur(6px);
-  padding: 20px;
-  padding-bottom: 92px;
+  padding: 16px 16px 104px;
+  overflow-y: auto;
 }
 
 .tour-modal.hidden,
@@ -443,11 +458,14 @@ body {
   background: var(--white);
   color: var(--ink);
   border-radius: 14px;
-  padding: 22px 26px;
+  padding: 20px 24px;
   width: 1140px;
   max-width: 94vw;
+  max-height: calc(100vh - 128px);
+  overflow-y: auto;
   box-shadow: 0 24px 60px rgba(10, 20, 50, 0.4);
   border: 1px solid var(--rule);
+  margin: auto 0;
 }
 
 .tour-diff-header {
