@@ -521,6 +521,14 @@ async function loadTourDiff(sourceKey = "npc") {
     if (tourDiffTitle && rawData.agency_name) {
       tourDiffTitle.textContent = `Live Data Clean-Up: ${rawData.agency_name} → Typed JSON`;
     }
+    const beforeLabel = document.getElementById("tour-diff-before-label");
+    const beforeFmt = document.getElementById("tour-diff-before-fmt");
+    if (beforeLabel && rawData.field_label) {
+      beforeLabel.textContent = `Before · Raw ${rawData.field_label} Payload`;
+    }
+    if (beforeFmt && rawData.format) {
+      beforeFmt.textContent = rawData.format === "rss_xml" ? "Raw XML + HTML" : "External Schema";
+    }
     beforeEl.textContent = rawData.raw_snippet || "";
     afterEl.textContent = JSON.stringify(
       {
