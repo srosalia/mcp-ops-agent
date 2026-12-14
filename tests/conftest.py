@@ -18,6 +18,7 @@ def isolated_container(tmp_path: Path) -> AppContainer:
         openai_api_key="",
         auto_fallback_to_mock=True,
         database_url=f"sqlite:///{db_file}",
+        govph_live_fetch=False,
         approval_secret="test-secret-key-for-hmac-verification",
         llm_retry_base_delay=0.01,
     )

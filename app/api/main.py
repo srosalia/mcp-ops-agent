@@ -7,6 +7,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from app.adapters.govph_normalizer import GovPhNormalizerAdapter
 from app.adapters.mock_adapters import AdapterBundle
 from app.agent.orchestrator import OpsAgentOrchestrator
 from app.config import Settings, get_settings
@@ -19,6 +20,7 @@ from app.models import (
     AuditLogView,
     ChatRequest,
     ChatResponse,
+    PublicSourceResponse,
 )
 from app.security.approval_gate import ApprovalGate
 from app.storage.database import OpsDatabase
@@ -32,8 +34,18 @@ class AppContainer:
         configure_logging(self.settings.log_level)
         self.db = OpsDatabase(self.settings.database_url, self.settings.approval_secret)
         self.adapters = AdapterBundle()
+        self.govph_adapter = GovPhNormalizerAdapter(
+            db=self.db,
+            live_fetch=self.settings.govph_live_fetch,
+            timeout_seconds=self.settings.govph_timeout_seconds,
+            cache_ttl_seconds=self.settings.govph_cache_ttl_seconds,
+        )
         self.approval_gate = ApprovalGate(self.db)
-        self.mcp_server = build_mcp_server(self.adapters, self.approval_gate)
+        self.mcp_server = build_mcp_server(
+            self.adapters,
+            self.approval_gate,
+            govph_adapter=self.govph_adapter,
+        )
         self.mcp_bridge = MCPToolBridge(self.mcp_server)
         self.orchestrator = OpsAgentOrchestrator(
             settings=self.settings,
@@ -105,6 +117,23 @@ def create_app(container: AppContainer | None = None) -> FastAPI:
     @app.get("/api/metrics")
     async def get_metrics() -> dict[str, Any]:
         return state.db.summary_metrics()
+
+    @app.get("/api/sources/govph", response_model=PublicSourceResponse)
+    async def normalize_govph_source(
+        source: str = Query(default="npc", description="One of: npc, gppb, official_gazette"),
+        query: str = Query(default="", max_length=200),
+        limit: int = Query(default=5, ge=1, le=15),
+        force_refresh: bool = Query(default=False),
+    ) -> PublicSourceResponse:
+        try:
+            return await state.govph_adapter.fetch_notices(
+                source_key=source,
+                query=query,
+                limit=limit,
+                force_refresh=force_refresh,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     web_dir = Path(__file__).resolve().parents[2] / "web"
     if web_dir.exists():

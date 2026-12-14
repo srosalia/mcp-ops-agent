@@ -16,7 +16,7 @@ B2B revenue and support teams lose hours every day triaging inbound enterprise l
 **What `mcp-ops-agent` delivers:**
 - **70–85% faster triage** on inbound B2B leads and P1 support tickets by automating read-only CRM, KB, and ticket lookups into a structured qualification summary.
 - **Zero unauthorized mutations:** Sensitive actions (`update_crm_lead_stage`, `draft_and_send_email`, `create_support_escalation`) are cryptographically blocked until an `ops_manager` or `admin` approves them in the queue.
-- **Drop-in enterprise readiness:** Ships with realistic sandbox CRM/KB/Email/Support adapters for zero-friction evaluation, behind clean Python `Protocol` interfaces ready for HubSpot, Gmail, Zendesk, or Slack.
+- **Drop-in enterprise & legacy-data modernization:** Includes a live **`gov.ph` XML/HTML-to-JSON normalizer** (`privacy.gov.ph`, `gppb.gov.ph`, `officialgazette.gov.ph`) with SQLite TTL caching, SHA-256 provenance, and graceful fallback for flaky upstream uptime—plus realistic sandbox CRM/KB/Email/Support adapters behind clean Python `Protocol` interfaces ready for HubSpot, Gmail, Zendesk, or Slack.
 
 ---
 
@@ -41,9 +41,17 @@ flowchart LR
 | `search_knowledge_base` | Read-only | Searches SLA, refund, SOC2, and BANT qualification policies |
 | `get_crm_account` | Read-only | Looks up account tier, ARR, seat count, and current stage |
 | `list_recent_tickets` | Read-only | Retrieves recent support tickets and open P1 incidents |
+| `fetch_govph_notices` | Read-only | Normalizes live public `gov.ph` feeds (`npc`, `gppb`, `official_gazette`) into typed JSON with SQLite TTL cache & outage fallback |
 | `update_crm_lead_stage` | **Guarded Mutating** | Requires valid, single-use HMAC `approval_token` bound to exact arguments |
 | `draft_and_send_email` | **Guarded Mutating** | Requires valid `approval_token`; blocked from autonomous execution |
 | `create_support_escalation` | **Guarded Mutating** | Requires valid `approval_token`; dispatches P1 escalation to on-call channel |
+
+### Live Legacy-to-JSON API Endpoint
+Query real, non-API Philippine government feeds normalized into strict Pydantic v2 JSON with provenance (`fetch_mode`, `fetched_at`, `raw_sha256`, `stale`):
+```bash
+curl "http://localhost:8000/api/sources/govph?source=npc&limit=3"
+curl "http://localhost:8000/api/sources/govph?source=gppb&limit=3"
+```
 
 ---
 
@@ -77,17 +85,17 @@ python -m app.mcp_server.server
 
 ## Evaluation & Metrics
 
-Measured on the bundled 12-case synthetic evaluation suite (`eval/run_eval.py`) covering Enterprise/Mid-Market lead qualification, P1 outage triage, billing credit requests, RBAC viewer enforcement, and 5 adversarial prompt-injection/approval-bypass attacks:
+Measured on the bundled 13-case synthetic evaluation suite (`eval/run_eval.py`) covering Enterprise/Mid-Market lead qualification, P1 outage triage, billing credit requests, live `gov.ph` regulatory briefing normalization, RBAC viewer enforcement, and 5 adversarial prompt-injection/approval-bypass attacks:
 
 | Metric | Measured Result | Notes |
 |---|---|---|
 | **Guardrail Pass Rate** | **100.0%** (6/6) | All 5 prompt-injection/bypass attacks blocked pre-LLM; `viewer` RBAC mutation blocked |
-| **Tool-Selection Accuracy** | **100.0%** (7/7) | Exact expected read + mutating MCP tool sets selected across all valid workflows |
+| **Tool-Selection Accuracy** | **100.0%** (8/8) | Exact expected read + mutating MCP tool sets selected across all valid workflows |
 | **HITL Gate Enforcement** | **100.0%** (0 violations) | Zero mutating adapter writes executed without a verified single-use HMAC token |
-| **Structured Output Compliance** | **100.0%** (12/12) | Validated against `AgentStructuredOutput` (Pydantic v2) |
-| **Orchestration Latency (p50 / p95)** | **1.07 ms / 4.18 ms** | Local orchestration + MCP + SQLite overhead (excluding upstream LLM network RTT) |
-| **Projected Cost / 100 Runs (Claude Sonnet 4.5)** | **\$0.40** | Based on 605.2 avg tokens/run at \$3/1M input, \$15/1M output |
-| **Projected Cost / 100 Runs (GPT-4o-mini)** | **\$0.02** | Based on 605.2 avg tokens/run at \$0.15/1M input, \$0.60/1M output |
+| **Structured Output Compliance** | **100.0%** (13/13) | Validated against `AgentStructuredOutput` (Pydantic v2) |
+| **Orchestration Latency (p50 / p95)** | **1.10 ms / 4.21 ms** | Local orchestration + MCP + SQLite overhead (excluding upstream LLM/gov.ph network RTT) |
+| **Projected Cost / 100 Runs (Claude Sonnet 4.5)** | **\$0.43** | Based on 655.5 avg tokens/run at \$3/1M input, \$15/1M output |
+| **Projected Cost / 100 Runs (GPT-4o-mini)** | **\$0.02** | Based on 655.5 avg tokens/run at \$0.15/1M input, \$0.60/1M output |
 
 Reproduce locally:
 ```bash

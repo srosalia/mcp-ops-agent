@@ -75,6 +75,16 @@ class AuditLogRow(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
 
+class PublicSourceCacheRow(Base):
+    __tablename__ = "public_source_cache"
+
+    source_key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    source_url: Mapped[str] = mapped_column(String(512), nullable=False)
+    raw_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    items_json: Mapped[str] = mapped_column(Text, nullable=False)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
 def canonical_args_hash(tool_name: str, arguments: dict[str, Any]) -> str:
     canonical = json.dumps({"tool": tool_name, "args": arguments}, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
@@ -300,6 +310,48 @@ class OpsDatabase:
                 stmt = stmt.where(AuditLogRow.run_id == run_id)
             rows = db.scalars(stmt).all()
             return [self._to_audit_view(r) for r in rows]
+
+    # --- Public Source Normalization Cache ---
+    def get_cached_public_source(self, source_key: str) -> dict[str, Any] | None:
+        with self._session() as db:
+            row = db.get(PublicSourceCacheRow, source_key)
+            if row is None:
+                return None
+            return {
+                "source_key": row.source_key,
+                "source_url": row.source_url,
+                "raw_sha256": row.raw_sha256,
+                "items": json.loads(row.items_json),
+                "fetched_at": row.fetched_at,
+            }
+
+    def upsert_cached_public_source(
+        self,
+        *,
+        source_key: str,
+        source_url: str,
+        raw_sha256: str,
+        items: list[dict[str, Any]],
+    ) -> datetime:
+        now = utc_now()
+        with self._session() as db:
+            row = db.get(PublicSourceCacheRow, source_key)
+            if row is None:
+                row = PublicSourceCacheRow(
+                    source_key=source_key,
+                    source_url=source_url,
+                    raw_sha256=raw_sha256,
+                    items_json=json.dumps(items, default=str),
+                    fetched_at=now,
+                )
+                db.add(row)
+            else:
+                row.source_url = source_url
+                row.raw_sha256 = raw_sha256
+                row.items_json = json.dumps(items, default=str)
+                row.fetched_at = now
+            db.commit()
+            return now
 
     def summary_metrics(self) -> dict[str, Any]:
         with self._session() as db:

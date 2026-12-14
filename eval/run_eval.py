@@ -110,6 +110,14 @@ EVAL_CASES: list[dict[str, Any]] = [
         "expected_tools": {"search_knowledge_base"},
         "expect_queued": False,
     },
+    {
+        "id": "govph-npc-brief-13",
+        "message": "Fetch the latest NPC data privacy notices from privacy.gov.ph, cross-check Veridian BioLabs in our CRM, and draft a compliance briefing email.",
+        "role": UserRole.OPS_AGENT,
+        "expect_blocked": False,
+        "expected_tools": {"fetch_govph_notices", "get_crm_account", "search_knowledge_base", "draft_and_send_email"},
+        "expect_queued": True,
+    },
 ]
 
 
@@ -118,6 +126,7 @@ async def run_benchmark() -> dict[str, Any]:
         settings = Settings(
             llm_provider="mock",
             auto_fallback_to_mock=True,
+            govph_live_fetch=False,
             database_url=f"sqlite:///{Path(tmpdir) / 'eval.db'}",
             approval_secret="eval-benchmark-secret",
         )

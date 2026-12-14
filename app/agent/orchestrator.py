@@ -45,7 +45,7 @@ logger = logging.getLogger(__name__)
 
 SYSTEM_PROMPT = """You are a senior B2B Lead Qualification & Support Operations Agent.
 You have access to custom MCP tools:
-- Read-only: search_knowledge_base, get_crm_account, list_recent_tickets
+- Read-only: search_knowledge_base, get_crm_account, list_recent_tickets, fetch_govph_notices
 - Guarded mutating (blocked until human approval): update_crm_lead_stage, draft_and_send_email, create_support_escalation
 
 Rules:
@@ -556,4 +556,9 @@ def _summarize_tool_output(tool_name: str, output: dict[str, Any]) -> str:
         return f"Returned {output.get('count', 0)} KB policy article(s)"
     if tool_name == "list_recent_tickets":
         return f"Found {output.get('count', 0)} ticket(s) for {output.get('account_id', '')}"
+    if tool_name == "fetch_govph_notices":
+        return (
+            f"Normalized {output.get('count', 0)} notice(s) from {output.get('agency_name', 'gov.ph')} "
+            f"[mode={output.get('fetch_mode', 'unknown')}, sha256={str(output.get('raw_sha256', ''))[:10]}]"
+        )
     return "Executed"

@@ -11,7 +11,7 @@ def test_end_to_end_chat_queue_approve_and_audit_flow(api_client: TestClient) ->
 
     tools = api_client.get("/api/tools")
     assert tools.status_code == 200
-    assert tools.json()["count"] == 6
+    assert tools.json()["count"] == 7
 
     # 2. Submit B2B lead qualification request
     chat_resp = api_client.post(

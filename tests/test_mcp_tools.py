@@ -7,13 +7,14 @@ from app.security.approval_gate import ApprovalRequiredError
 
 
 @pytest.mark.asyncio
-async def test_mcp_lists_all_six_expected_tools(isolated_container: AppContainer) -> None:
+async def test_mcp_lists_all_seven_expected_tools(isolated_container: AppContainer) -> None:
     tools = await isolated_container.mcp_bridge.list_tools_schema()
     names = {t["name"] for t in tools}
     assert names == {
         "search_knowledge_base",
         "get_crm_account",
         "list_recent_tickets",
+        "fetch_govph_notices",
         "update_crm_lead_stage",
         "draft_and_send_email",
         "create_support_escalation",

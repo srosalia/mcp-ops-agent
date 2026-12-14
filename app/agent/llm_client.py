@@ -253,6 +253,15 @@ class MockOpsLLMClient:
                         arguments={"account_query": account_query},
                     )
                 )
+            govph_source = _detect_govph_source(lower)
+            if govph_source:
+                planned_reads.append(
+                    LLMToolCall(
+                        id=f"call_{uuid.uuid4().hex[:8]}",
+                        name="fetch_govph_notices",
+                        arguments={"source_key": govph_source, "query": latest_user[:120], "limit": 3},
+                    )
+                )
             kb_query = _build_kb_query(lower)
             planned_reads.append(
                 LLMToolCall(
@@ -347,18 +356,30 @@ class MockOpsLLMClient:
                             },
                         )
                     )
-                if any(kw in lower for kw in ("soc2", "pricing", "email", "send", "follow up", "packet")):
+                if any(kw in lower for kw in ("soc2", "pricing", "email", "send", "follow up", "packet", "brief", "advisory", "compliance")):
+                    gov_items = tool_results.get("fetch_govph_notices", {}).get("items", [])
+                    gov_note = (
+                        f"\n\nLatest regulatory highlight ({gov_items[0]['source_agency']}): "
+                        f"{gov_items[0]['title']} ({gov_items[0]['url']})"
+                        if gov_items
+                        else ""
+                    )
                     proposed_calls.append(
                         LLMToolCall(
                             id=f"call_{uuid.uuid4().hex[:8]}",
                             name="draft_and_send_email",
                             arguments={
                                 "to_email": account["contact_email"],
-                                "subject": f"SOC2 Type II Packet & Enterprise Pricing — {account['company_name']}",
+                                "subject": (
+                                    f"Compliance Briefing & Enterprise SSO — {account['company_name']}"
+                                    if gov_items
+                                    else f"SOC2 Type II Packet & Enterprise Pricing — {account['company_name']}"
+                                ),
                                 "body": (
                                     f"Hi {account['contact_name']},\n\n"
                                     "Thank you for reaching out about Enterprise SSO and SOC2 Type II compliance. "
-                                    "Our Enterprise tier starts at $48,000/yr with SAML 2.0 SSO and dedicated solutions engineering. "
+                                    "Our Enterprise tier starts at $48,000/yr with SAML 2.0 SSO and dedicated solutions engineering."
+                                    f"{gov_note}\n\n"
                                     "Would Thursday at 2pm work for a technical walkthrough?\n\n"
                                     "Best,\nNorthstar Cloud Solutions"
                                 ),
@@ -379,6 +400,10 @@ class MockOpsLLMClient:
         # Step 4: Final structured JSON output
         kb_hits = tool_results.get("search_knowledge_base", {}).get("results", [])
         citations = [f"{h['id']}: {h['title']}" for h in kb_hits]
+        govph_payload = tool_results.get("fetch_govph_notices", {})
+        govph_items = govph_payload.get("items", []) if isinstance(govph_payload, dict) else []
+        for g in govph_items[:2]:
+            citations.append(f"{g['id']}: {g['title']} ({g['url']})")
         tickets = tool_results.get("list_recent_tickets", {}).get("tickets", [])
 
         intent = "general_inquiry"
@@ -420,6 +445,12 @@ class MockOpsLLMClient:
                 f"Triaged {account['company_name']} ({account['plan']}, ${account['arr_usd']:,} ARR). "
                 f"Found {len(tickets)} recent ticket(s) and matched Enterprise SLA/refund policies. "
                 "Sensitive follow-up actions have been queued for human manager approval before execution."
+            )
+        elif account and govph_items:
+            summary = (
+                f"Normalized {len(govph_items)} real public notice(s) from {govph_payload.get('agency_name', 'gov.ph')} "
+                f"(mode: {govph_payload.get('fetch_mode', 'unknown')}) and cross-referenced {account['company_name']} "
+                f"({account['seats']} seats). Drafted a compliance briefing email queued behind the human approval gate."
             )
         elif account:
             summary = (
@@ -469,6 +500,16 @@ def _extract_account_hint(text: str) -> str | None:
         match = re.search(pattern, text, re.IGNORECASE)
         if match:
             return match.group(1)
+    return None
+
+
+def _detect_govph_source(lower_text: str) -> str | None:
+    if any(k in lower_text for k in ("gppb", "procurement", "bidding")):
+        return "gppb"
+    if any(k in lower_text for k in ("official gazette", "officialgazette", "republic act")):
+        return "official_gazette"
+    if any(k in lower_text for k in ("gov.ph", "privacy.gov", "npc", "data privacy", "regulatory")):
+        return "npc"
     return None
 
 

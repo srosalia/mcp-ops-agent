@@ -5,6 +5,7 @@ from typing import Any
 
 from mcp.server.fastmcp import FastMCP
 
+from app.adapters.govph_normalizer import GovPhNormalizerAdapter
 from app.adapters.mock_adapters import AdapterBundle
 from app.config import get_settings
 from app.security.approval_gate import ApprovalGate, ApprovalRequiredError
@@ -14,6 +15,7 @@ from app.storage.database import OpsDatabase
 def build_mcp_server(
     adapters: AdapterBundle,
     approval_gate: ApprovalGate,
+    govph_adapter: GovPhNormalizerAdapter | None = None,
 ) -> FastMCP:
     """Build the custom MCP server exposing read-only and HITL-guarded mutating tools."""
     mcp = FastMCP(
@@ -60,6 +62,28 @@ def build_mcp_server(
     def list_recent_tickets(account_id: str, limit: int = 5) -> dict[str, Any]:
         tickets = adapters.support.list_recent_tickets(account_id=account_id, limit=limit)
         return {"account_id": account_id, "count": len(tickets), "tickets": tickets}
+
+    @mcp.tool(
+        name="fetch_govph_notices",
+        description=(
+            "Fetch and normalize public Philippine government notices (sources: 'npc', 'gppb', "
+            "'official_gazette') from non-API XML/HTML feeds into typed JSON with SQLite caching "
+            "and graceful fallback. Read-only."
+        ),
+    )
+    async def fetch_govph_notices(
+        source_key: str = "npc",
+        query: str = "",
+        limit: int = 3,
+    ) -> dict[str, Any]:
+        if govph_adapter is None:
+            raise RuntimeError("GovPhNormalizerAdapter is not configured")
+        resp = await govph_adapter.fetch_notices(
+            source_key=source_key,
+            query=query,
+            limit=limit,
+        )
+        return resp.model_dump()
 
     # --- Guarded Mutating Tools (HITL Approval Required) ---
 
@@ -210,7 +234,13 @@ def main() -> None:
     db = OpsDatabase(settings.database_url, settings.approval_secret)
     gate = ApprovalGate(db)
     adapters = AdapterBundle()
-    mcp_server = build_mcp_server(adapters=adapters, approval_gate=gate)
+    govph = GovPhNormalizerAdapter(
+        db=db,
+        live_fetch=settings.govph_live_fetch,
+        timeout_seconds=settings.govph_timeout_seconds,
+        cache_ttl_seconds=settings.govph_cache_ttl_seconds,
+    )
+    mcp_server = build_mcp_server(adapters=adapters, approval_gate=gate, govph_adapter=govph)
     mcp_server.run(transport="stdio")
 
 

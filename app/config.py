@@ -25,6 +25,9 @@ class Settings(BaseSettings):
     llm_timeout_seconds: float = 30.0
     llm_max_retries: int = 3
     llm_retry_base_delay: float = 0.4
+    govph_live_fetch: bool = True
+    govph_timeout_seconds: float = 8.0
+    govph_cache_ttl_seconds: int = 900
     approval_secret: str = "dev-local-approval-secret-change-in-prod"
     log_level: str = "INFO"
 

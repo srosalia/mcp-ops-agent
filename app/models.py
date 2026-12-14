@@ -159,5 +159,33 @@ class AuditLogView(BaseModel):
     created_at: datetime
 
 
+class NormalizedPublicNotice(BaseModel):
+    """Typed JSON record normalized from non-API gov.ph XML/HTML feeds."""
+
+    id: str
+    source_agency: str
+    title: str
+    url: str
+    published_at: str | None = None
+    categories: list[str] = Field(default_factory=list)
+    summary: str = ""
+
+
+class PublicSourceResponse(BaseModel):
+    """Resilient JSON API response with explicit provenance and fallback status."""
+
+    source_key: str
+    agency_name: str
+    source_url: str
+    fetch_mode: Literal["live", "sqlite_cache", "bundled_snapshot"]
+    stale: bool = False
+    fetched_at: str
+    raw_sha256: str
+    latency_ms: float = 0.0
+    upstream_error: str | None = None
+    count: int
+    items: list[NormalizedPublicNotice] = Field(default_factory=list)
+
+
 def utc_now() -> datetime:
     return datetime.now(timezone.utc)

@@ -10,6 +10,7 @@ READ_ONLY_TOOLS: frozenset[str] = frozenset(
         "search_knowledge_base",
         "get_crm_account",
         "list_recent_tickets",
+        "fetch_govph_notices",
     }
 )
 
