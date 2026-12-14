@@ -155,3 +155,29 @@ def test_multi_field_catalog_and_shopping_finance_parsers(api_client: TestClient
     tools_called = {t["tool_name"] for t in shop_chat.json()["tool_trace"]}
     assert "fetch_govph_notices" in tools_called
     assert "draft_and_send_email" in tools_called
+
+    # Proposed Action = Update CRM Stage on live GPPB source
+    crm_chat = api_client.post(
+        "/api/chat",
+        json={
+            "session_id": "gppb-crm-e2e",
+            "message": "Fetch the latest live data from gppb (Government Procurement Policy Board) and update CRM stage with a summary note.",
+            "actor_role": "ops_agent",
+        },
+    )
+    assert crm_chat.status_code == 200
+    crm_tools = {t["tool_name"] for t in crm_chat.json()["tool_trace"]}
+    assert "fetch_govph_notices" in crm_tools
+    assert "update_crm_lead_stage" in crm_tools
+
+    # Proposed Action = Read Only queues zero write tools
+    ro_chat = api_client.post(
+        "/api/chat",
+        json={
+            "session_id": "fx-readonly-e2e",
+            "message": "Fetch the latest live data from fx_rates. Read only, summary only, no write actions.",
+            "actor_role": "ops_agent",
+        },
+    )
+    assert ro_chat.status_code == 200
+    assert ro_chat.json()["output"]["proposed_actions"] == []

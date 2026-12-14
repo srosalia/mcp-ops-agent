@@ -235,6 +235,7 @@ chatForm.addEventListener("submit", async (e) => {
 
 const sourceCatalogEl = document.getElementById("source-catalog");
 const fieldTabsEl = document.getElementById("field-tabs");
+const actionSelect = document.getElementById("action-select");
 const tourDiffTitle = document.getElementById("tour-diff-title");
 const tourDiffEndpoint = document.getElementById("tour-diff-endpoint");
 const tourDiffClose = document.getElementById("tour-diff-close");
@@ -278,6 +279,22 @@ async function loadSourceCatalog() {
   renderSourceCatalog();
 }
 
+function buildPromptForSource(src) {
+  if (!src.is_live) return src.sample_prompt;
+  const action = actionSelect ? actionSelect.value : "email";
+  const base = `Fetch the latest live data from ${src.source_key} (${src.agency_name})`;
+  if (action === "crm") {
+    return `${base} and update CRM stage with a summary note.`;
+  }
+  if (action === "alert") {
+    return `${base} and create a team review alert.`;
+  }
+  if (action === "readonly") {
+    return `${base}. Read only, summary only, no write actions.`;
+  }
+  return `${base} and draft a digest email for ops-team@example.com.`;
+}
+
 function renderSourceCatalog() {
   const combined = [...liveSources, ...SECURITY_SANDBOX_CARDS];
   const visible =
@@ -305,7 +322,7 @@ function renderSourceCatalog() {
             <p class="source-card-desc">${escapeHtml(src.description)}</p>
           </div>
           <div class="source-card-actions">
-            <button type="button" class="btn-source-run ${src.is_danger ? "btn-source-danger" : ""}" data-run-prompt="${escapeHtml(src.sample_prompt)}">Run</button>
+            <button type="button" class="btn-source-run ${src.is_danger ? "btn-source-danger" : ""}" data-run-key="${escapeHtml(src.source_key)}">Run</button>
             ${inspectBtn}
           </div>
         </div>
@@ -313,12 +330,13 @@ function renderSourceCatalog() {
     })
     .join("");
 
-  sourceCatalogEl.querySelectorAll("button[data-run-prompt]").forEach((btn) => {
+  sourceCatalogEl.querySelectorAll("button[data-run-key]").forEach((btn) => {
     btn.addEventListener("click", async () => {
-      const prompt = btn.getAttribute("data-run-prompt");
-      if (!prompt) return;
+      const key = btn.getAttribute("data-run-key");
+      const src = [...liveSources, ...SECURITY_SANDBOX_CARDS].find((s) => s.source_key === key);
+      if (!src) return;
       chatInput.value = "";
-      await sendPrompt(prompt);
+      await sendPrompt(buildPromptForSource(src));
     });
   });
 

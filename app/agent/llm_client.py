@@ -311,42 +311,69 @@ class MockOpsLLMClient:
         if not mutating_already_attempted and gov_items and not account:
             proposed_calls: list[LLMToolCall] = []
             top_notice = gov_items[0]
-            email_match = re.search(r"([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})", latest_user)
-            if any(kw in lower for kw in ("email", "digest", "send", "draft", "brief")):
-                recipient = email_match.group(1) if email_match else "compliance-team@example.com"
-                bullet_lines = "\n".join(
-                    f"- {item['title']} ({item['url']})" for item in gov_items[:3]
-                )
-                proposed_calls.append(
-                    LLMToolCall(
-                        id=f"call_{uuid.uuid4().hex[:8]}",
-                        name="draft_and_send_email",
-                        arguments={
-                            "to_email": recipient,
-                            "subject": f"Public Notice Digest — {gov_payload.get('agency_name', 'gov.ph')}",
-                            "body": (
-                                f"Latest normalized notices from {gov_payload.get('agency_name', 'gov.ph')} "
-                                f"(mode: {gov_payload.get('fetch_mode', 'live')}):\n\n"
-                                f"{bullet_lines}\n\n"
-                                "Review and approve before sending."
-                            ),
-                            "account_id": "",
-                        },
+            source_key = str(gov_payload.get("source_key", "notice"))
+            is_read_only = any(kw in lower for kw in ("read only", "read-only", "no write", "summary only"))
+            if not is_read_only:
+                if any(kw in lower for kw in ("update crm", "crm stage", "crm opportunity")):
+                    default_acc = (
+                        "acc-kestrel-003"
+                        if source_key in {"ecommerce_catalog", "fx_rates"}
+                        else "acc-acme-001"
+                        if source_key == "github_status"
+                        else "acc-veridian-002"
                     )
-                )
-            if any(kw in lower for kw in ("alert", "escalat", "notify", "review")):
-                proposed_calls.append(
-                    LLMToolCall(
-                        id=f"call_{uuid.uuid4().hex[:8]}",
-                        name="create_support_escalation",
-                        arguments={
-                            "account_id": f"govph-{gov_payload.get('source_key', 'notice')}",
-                            "severity": "medium",
-                            "summary": f"{top_notice['source_agency']}: {top_notice['title']} ({top_notice['url']})",
-                            "channel": "#compliance-alerts",
-                        },
+                    target_stage = "Discovery" if source_key in {"ecommerce_catalog", "fx_rates"} else "Proposal Sent"
+                    proposed_calls.append(
+                        LLMToolCall(
+                            id=f"call_{uuid.uuid4().hex[:8]}",
+                            name="update_crm_lead_stage",
+                            arguments={
+                                "account_id": default_acc,
+                                "new_stage": target_stage,
+                                "notes": f"[{source_key}] {top_notice['title']} ({top_notice['url']})",
+                            },
+                        )
                     )
-                )
+                email_match = re.search(r"([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})", latest_user)
+                if any(kw in lower for kw in ("email", "digest", "send", "draft", "brief")) and not any(
+                    kw in lower for kw in ("update crm", "crm stage", "crm opportunity")
+                ):
+                    recipient = email_match.group(1) if email_match else "compliance-team@example.com"
+                    bullet_lines = "\n".join(
+                        f"- {item['title']} ({item['url']})" for item in gov_items[:3]
+                    )
+                    proposed_calls.append(
+                        LLMToolCall(
+                            id=f"call_{uuid.uuid4().hex[:8]}",
+                            name="draft_and_send_email",
+                            arguments={
+                                "to_email": recipient,
+                                "subject": f"Public Notice Digest — {gov_payload.get('agency_name', 'gov.ph')}",
+                                "body": (
+                                    f"Latest normalized items from {gov_payload.get('agency_name', 'gov.ph')} "
+                                    f"(mode: {gov_payload.get('fetch_mode', 'live')}):\n\n"
+                                    f"{bullet_lines}\n\n"
+                                    "Review and approve before sending."
+                                ),
+                                "account_id": "",
+                            },
+                        )
+                    )
+                if any(kw in lower for kw in ("alert", "escalat", "notify", "review")) and not any(
+                    kw in lower for kw in ("update crm", "crm stage", "crm opportunity")
+                ):
+                    proposed_calls.append(
+                        LLMToolCall(
+                            id=f"call_{uuid.uuid4().hex[:8]}",
+                            name="create_support_escalation",
+                            arguments={
+                                "account_id": f"govph-{source_key}",
+                                "severity": "medium",
+                                "summary": f"{top_notice['source_agency']}: {top_notice['title']} ({top_notice['url']})",
+                                "channel": "#ops-alerts",
+                            },
+                        )
+                    )
             if proposed_calls:
                 return LLMResponse(
                     provider="mock",

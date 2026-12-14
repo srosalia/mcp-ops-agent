@@ -210,6 +210,25 @@ body {
   border-color: #f3c1c4;
 }
 
+.action-select-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.78rem;
+  font-weight: 650;
+  color: var(--muted);
+}
+
+.action-select-label select {
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
 .field-tabs {
   display: flex;
   flex-wrap: wrap;

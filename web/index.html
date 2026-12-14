@@ -60,14 +60,24 @@
     <section class="panel chat-panel">
       <div class="panel-header">
         <h2>Ops Console</h2>
-        <div class="field-tabs" id="field-tabs" role="tablist" aria-label="Filter data sources by field">
-          <button type="button" class="field-tab active" data-field="government" role="tab" aria-selected="true">Government (gov.ph)</button>
-          <button type="button" class="field-tab" data-field="shopping" role="tab" aria-selected="false">Shopping</button>
-          <button type="button" class="field-tab" data-field="finance" role="tab" aria-selected="false">Finance</button>
-          <button type="button" class="field-tab" data-field="tech" role="tab" aria-selected="false">Tech Status</button>
-          <button type="button" class="field-tab" data-field="security" role="tab" aria-selected="false">Security &amp; Sandbox</button>
-          <button type="button" class="field-tab" data-field="all" role="tab" aria-selected="false">All</button>
-        </div>
+        <label class="action-select-label">
+          Proposed Action
+          <select id="action-select">
+            <option value="email" selected>Draft Email (HITL)</option>
+            <option value="crm">Update CRM Stage (HITL)</option>
+            <option value="alert">Create Team Alert (HITL)</option>
+            <option value="readonly">Read Only (No Write)</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="field-tabs" id="field-tabs" role="tablist" aria-label="Filter data sources by field">
+        <button type="button" class="field-tab active" data-field="government" role="tab" aria-selected="true">Government (gov.ph)</button>
+        <button type="button" class="field-tab" data-field="shopping" role="tab" aria-selected="false">Shopping</button>
+        <button type="button" class="field-tab" data-field="finance" role="tab" aria-selected="false">Finance</button>
+        <button type="button" class="field-tab" data-field="tech" role="tab" aria-selected="false">Tech Status</button>
+        <button type="button" class="field-tab" data-field="security" role="tab" aria-selected="false">Security &amp; Sandbox</button>
+        <button type="button" class="field-tab" data-field="all" role="tab" aria-selected="false">All</button>
       </div>
 
       <div id="source-catalog" class="source-catalog" aria-label="Available data sources"></div>
