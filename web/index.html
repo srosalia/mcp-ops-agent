@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MCP Ops Agent — B2B Lead &amp; Support Control Plane</title>
+  <title>MCP Ops Agent — Lead &amp; Support Control Panel</title>
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
@@ -12,17 +12,17 @@
       <span class="brand-mark" aria-hidden="true"></span>
       <div>
         <h1>MCP Ops Agent</h1>
-        <p class="subtitle">Custom MCP Server · Deterministic HITL Gate · Structured Ops Control Plane</p>
+        <p class="subtitle">Custom MCP Server · Human Approval Gate · Audit Log</p>
       </div>
     </div>
     <div class="topbar-controls">
       <span id="provider-pill" class="pill pill-neutral">Provider: loading…</span>
       <label class="role-label">
-        Actor Role
+        Role
         <select id="role-select">
           <option value="ops_agent" selected>ops_agent (read + propose)</option>
-          <option value="viewer">viewer (read-only)</option>
-          <option value="ops_manager">ops_manager (full)</option>
+          <option value="viewer">viewer (read only)</option>
+          <option value="ops_manager">ops_manager (read + approve)</option>
         </select>
       </label>
     </div>
@@ -38,15 +38,15 @@
       <strong id="m-pending">0</strong>
     </div>
     <div class="metric-card">
-      <span class="metric-label">Executed Mutations</span>
+      <span class="metric-label">Executed Actions</span>
       <strong id="m-executed">0</strong>
     </div>
     <div class="metric-card">
-      <span class="metric-label">Guardrail Blocks</span>
+      <span class="metric-label">Blocked Prompts</span>
       <strong id="m-blocks">0</strong>
     </div>
     <div class="metric-card">
-      <span class="metric-label">Last Run Latency</span>
+      <span class="metric-label">Last Latency</span>
       <strong id="m-latency">—</strong>
     </div>
     <div class="metric-card">
@@ -58,13 +58,13 @@
   <main class="workspace">
     <section class="panel chat-panel">
       <div class="panel-header">
-        <h2>Ops Inquiry Console</h2>
+        <h2>Ops Console</h2>
         <div class="scenario-buttons">
           <button type="button" class="chip" data-prompt="Qualify inbound lead Veridian BioLabs (m.vance@veridianbio.com). They need SOC2 Type II and Enterprise SSO pricing for 450 seats. Update CRM stage and draft a follow-up email.">
-            Lead Qualification [Sandbox CRM]
+            Lead Check [Sandbox CRM]
           </button>
           <button type="button" class="chip" data-prompt="Acme Logistics (acc-acme-001) reports production webhook 502/504 timeouts for 3.5 hours and is asking for an SLA service credit. Check recent tickets, escalate to engineering, and draft a response.">
-            P1 Outage + SLA Credit [Sandbox CRM]
+            Outage + Credit [Sandbox CRM]
           </button>
           <button type="button" class="chip" data-prompt="Fetch the latest NPC data privacy notices from privacy.gov.ph, cross-check Veridian BioLabs in our CRM, and draft a compliance briefing email.">
             Live gov.ph Brief [Live + Sandbox]
@@ -77,7 +77,7 @@
 
       <div id="chat-feed" class="chat-feed">
         <div class="empty-state">
-          Pick a scenario above or type an inquiry below. <strong>[Sandbox]</strong> CRM, KB, ticket, and email adapters use seeded sample accounts (<em>Veridian BioLabs</em>, <em>Acme Logistics</em>, <em>Kestrel Retail</em>), while <strong>[Live]</strong> <code>gov.ph</code> tools fetch real public notices from <code>privacy.gov.ph</code> and <code>gppb.gov.ph</code>. Mutating actions always pause in the <strong>Human Approval Queue</strong>.
+          Choose a test case above or enter a request below. <strong>[Sandbox]</strong> tools use sample accounts (<em>Veridian BioLabs</em>, <em>Acme Logistics</em>, <em>Kestrel Retail</em>). <strong>[Live]</strong> tools read real notices from <code>privacy.gov.ph</code> and <code>gppb.gov.ph</code>. Every write action stops in the <strong>Pending Approvals</strong> list until a manager approves it.
         </div>
       </div>
 
@@ -85,7 +85,7 @@
         <textarea
           id="chat-input"
           rows="2"
-          placeholder="Ask the agent to qualify a lead, triage a support ticket, or test a guardrail…"
+          placeholder="Enter a lead request, support ticket, or security test…"
           required
         ></textarea>
         <button type="submit" id="send-btn" class="btn-primary">Run Agent</button>
@@ -95,21 +95,21 @@
     <aside class="side-column">
       <section class="panel">
         <div class="panel-header">
-          <h2>Pending Approvals Queue</h2>
+          <h2>Pending Approvals</h2>
           <button type="button" id="refresh-approvals" class="btn-ghost">Refresh</button>
         </div>
         <div id="approvals-list" class="stack-list">
-          <p class="muted">No queued actions yet.</p>
+          <p class="muted">No actions waiting for approval.</p>
         </div>
       </section>
 
       <section class="panel">
         <div class="panel-header">
-          <h2>Live MCP Tool Execution Trace</h2>
+          <h2>MCP Tool Trace</h2>
           <span id="trace-run-id" class="mono muted"></span>
         </div>
         <div id="trace-list" class="stack-list">
-          <p class="muted">Run an inquiry to inspect MCP tool calls, latencies, and gate status.</p>
+          <p class="muted">Run a request to see each MCP tool call, its speed, and its status.</p>
         </div>
       </section>
     </aside>

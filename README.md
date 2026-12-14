@@ -1,76 +1,87 @@
-# MCP Ops Agent — B2B Lead Qualification & Support Control Plane
+# MCP Ops Agent
 
-A production-grade **custom MCP server + human-in-the-loop (HITL) B2B operations agent** built with Python 3.12, FastAPI, Pydantic v2, and the official Python `mcp` SDK.
+This app is a custom MCP server and human-in-the-loop (HITL) operations agent. It uses Python 3.12, FastAPI, Pydantic v2, and the official Python `mcp` SDK.
 
-Unlike basic chatbot demos that let an LLM fire off unguarded webhooks, `mcp-ops-agent` enforces **deterministic human approval gates (single-use HMAC tokens)** at the MCP tool boundary, **RBAC + prompt-injection guardrails**, **strict structured output validation**, and **immutable token/cost/latency audit logging**—all runnable with one command (`docker compose up`).
+The agent reads data on its own. It stops before it changes any external record. A human manager must approve each change with a single-use approval token.
 
-![MCP Ops Agent Live Demo](docs/mcp-ops-agent-demo.gif)
+![MCP Ops Agent Demo](docs/mcp-ops-agent-demo.gif)
 
-*Full HD screen recording: [docs/mcp-ops-agent-demo.mp4](docs/mcp-ops-agent-demo.mp4)*
-
----
-
-## Problem Statement & Business ROI
-
-B2B revenue and support teams lose hours every day triaging inbound enterprise leads and P1 customer tickets across CRMs, knowledge bases, and ticketing systems. Naive LLM agents fail in production for three reasons:
-1. **Unbounded blast radius:** A hallucination or prompt injection can mutate CRM deal stages, send wrong pricing, or promise unauthorized refunds.
-2. **Zero auditability:** Ops leaders cannot see which tools ran, why an action was proposed, or what each run cost.
-3. **Brittle integrations:** Tool logic is tangled inside prompt scripts rather than standardized behind reusable interfaces.
-
-**What `mcp-ops-agent` delivers:**
-- **70–85% faster triage** on inbound B2B leads and P1 support tickets by automating read-only CRM, KB, and ticket lookups into a structured qualification summary.
-- **Zero unauthorized mutations:** Sensitive actions (`update_crm_lead_stage`, `draft_and_send_email`, `create_support_escalation`) are cryptographically blocked until an `ops_manager` or `admin` approves them in the queue.
-- **Drop-in enterprise & legacy-data modernization:** Includes a live **`gov.ph` XML/HTML-to-JSON normalizer** (`privacy.gov.ph`, `gppb.gov.ph`, `officialgazette.gov.ph`) with SQLite TTL caching, SHA-256 provenance, and graceful fallback for flaky upstream uptime—plus realistic sandbox CRM/KB/Email/Support adapters behind clean Python `Protocol` interfaces ready for HubSpot, Gmail, Zendesk, or Slack.
+*Full video: [docs/mcp-ops-agent-demo.mp4](docs/mcp-ops-agent-demo.mp4)*
 
 ---
 
-## Architecture
+## Why This App Exists
+
+Sales and support teams spend hours each day checking leads and support tickets across separate tools. Basic AI chatbots fail in real operations for three reasons:
+
+1. **Unsafe writes:** A model error or prompt injection can change a CRM stage, send a wrong price, or promise a refund.
+2. **No audit trail:** Managers cannot see which tools ran, why the agent suggested an action, or how much each run cost.
+3. **Hard-coded tools:** Tool code lives inside one prompt script and cannot be reused in other clients.
+
+### What This App Does
+
+- **Checks context automatically:** The agent reads CRM accounts, policy articles, recent tickets, and live `gov.ph` feeds. It returns a typed JSON summary.
+- **Stops unsafe changes:** The MCP server blocks `update_crm_lead_stage`, `draft_and_send_email`, and `create_support_escalation` until an `ops_manager` or `admin` approves them.
+- **Turns non-API web feeds into JSON:** The app reads live XML/HTML feeds from `privacy.gov.ph`, `gppb.gov.ph`, and `officialgazette.gov.ph`. It converts them into typed JSON, caches them in SQLite, and falls back to the cache if a site is down.
+- **Separates sandbox data from live data:** CRM, ticket, and email tools use seeded sandbox records (*Veridian BioLabs*, *Acme Logistics*, *Kestrel Retail*) behind clean Python interfaces. You can swap them for HubSpot, Gmail, or Slack.
+
+---
+
+## System Architecture
 
 ```mermaid
 flowchart LR
-    UI["Ops Console UI<br/>(Chat · Live Trace · HITL Queue)"] --> API["FastAPI Backend<br/>(/api/chat · /api/approvals · /api/audit)"]
-    API --> GUARD["Pre-LLM Guardrails<br/>(Prompt Injection + RBAC)"]
-    GUARD --> ORCH["Agent Orchestrator<br/>(Claude / OpenAI / Mock + Retries)"]
+    UI["Ops Console UI<br/>(Chat · Tool Trace · Approval Queue)"] --> API["FastAPI Backend<br/>(/api/chat · /api/approvals · /api/audit)"]
+    API --> GUARD["Pre-LLM Guardrails<br/>(Prompt Injection + Roles)"]
+    GUARD --> ORCH["Agent Loop<br/>(Claude / OpenAI / Mock + Retries)"]
     ORCH -->|"Read-only tools"| MCP["Custom MCP Server<br/>(Official Python mcp SDK)"]
-    ORCH -->|"Mutating tools intercepted"| GATE["Deterministic HITL Approval Gate<br/>(Single-Use HMAC Tokens)"]
+    ORCH -->|"Write tools paused"| GATE["HITL Approval Gate<br/>(Single-Use HMAC Tokens)"]
     GATE -->|"Manager approves"| MCP
-    MCP --> ADAPTERS["Service Adapters<br/>(Sandbox / HubSpot / Gmail / Slack)"]
-    ORCH --> DB["SQLite / Postgres Store<br/>(Session Memory · Approvals · Audit Log)"]
+    MCP --> ADAPTERS["Adapters<br/>(Live gov.ph · Sandbox CRM / Email / Support)"]
+    ORCH --> DB["SQLite / Postgres<br/>(Memory · Approvals · Audit Log)"]
     GATE --> DB
 ```
 
-### Exposed Custom MCP Tools (`app/mcp_server/server.py`)
-| Tool | Mode | Behavior |
-|---|---|---|
-| `search_knowledge_base` | Read-only | Searches SLA, refund, SOC2, and BANT qualification policies |
-| `get_crm_account` | Read-only | Looks up account tier, ARR, seat count, and current stage |
-| `list_recent_tickets` | Read-only | Retrieves recent support tickets and open P1 incidents |
-| `fetch_govph_notices` | Read-only | Normalizes live public `gov.ph` feeds (`npc`, `gppb`, `official_gazette`) into typed JSON with SQLite TTL cache & outage fallback |
-| `update_crm_lead_stage` | **Guarded Mutating** | Requires valid, single-use HMAC `approval_token` bound to exact arguments |
-| `draft_and_send_email` | **Guarded Mutating** | Requires valid `approval_token`; blocked from autonomous execution |
-| `create_support_escalation` | **Guarded Mutating** | Requires valid `approval_token`; dispatches P1 escalation to on-call channel |
+### MCP Tools (`app/mcp_server/server.py`)
 
-### Live Legacy-to-JSON API Endpoint
-Query real, non-API Philippine government feeds normalized into strict Pydantic v2 JSON with provenance (`fetch_mode`, `fetched_at`, `raw_sha256`, `stale`):
+| Tool | Type | Action |
+|---|---|---|
+| `search_knowledge_base` | Read-only | Searches internal SLA, refund, SOC2, and lead rules |
+| `get_crm_account` | Read-only | Reads account plan, ARR, seats, and CRM stage (sandbox) |
+| `list_recent_tickets` | Read-only | Lists recent support tickets for an account (sandbox) |
+| `fetch_govph_notices` | Read-only | Reads live `gov.ph` feeds (`npc`, `gppb`, `official_gazette`) and returns typed JSON with SQLite cache |
+| `update_crm_lead_stage` | **Write (approval required)** | Changes a CRM stage after approval token check |
+| `draft_and_send_email` | **Write (approval required)** | Sends an email after approval token check |
+| `create_support_escalation` | **Write (approval required)** | Sends an escalation alert after approval token check |
+
+### Live `gov.ph` JSON API
+
+You can call the JSON API directly without the agent:
+
 ```bash
 curl "http://localhost:8000/api/sources/govph?source=npc&limit=3"
 curl "http://localhost:8000/api/sources/govph?source=gppb&limit=3"
 ```
 
+Each response includes `fetch_mode` (`live`, `sqlite_cache`, or `bundled_snapshot`), `fetched_at`, `raw_sha256`, and `stale`.
+
 ---
 
-## Quickstart (One-Command Local Demo)
+## Quick Start
 
-### Option A: Docker Compose (Zero-Key Sandbox or Live LLM)
+### Option 1: Docker Compose (Recommended)
+
 ```bash
 cp .env.example .env
-# Optional: add ANTHROPIC_API_KEY (recommended default) or OPENAI_API_KEY.
-# Leave keys blank to run immediately in deterministic zero-key sandbox mode.
+# Optional: set ANTHROPIC_API_KEY (default) or OPENAI_API_KEY.
+# Leave both blank to run in zero-key mock mode.
 docker compose up --build
 ```
-Open **http://localhost:8000** to access the Ops Console UI.
 
-### Option B: Local Python 3.11+ Virtualenv
+Open **http://localhost:8000** in your browser.
+
+### Option 2: Local Python 3.11+ Environment
+
 ```bash
 python3.12 -m venv .venv
 source .venv/bin/activate
@@ -79,29 +90,32 @@ cp .env.example .env
 uvicorn app.api.main:app --reload --port 8000
 ```
 
-### Standalone MCP Server (Claude Desktop / Cursor / MCP Inspector)
-The custom MCP server also runs directly over `stdio`:
+### Standalone MCP Server (Claude Desktop / Cursor)
+
+Run the MCP server over `stdio`:
+
 ```bash
 python -m app.mcp_server.server
 ```
 
 ---
 
-## Evaluation & Metrics
+## Evaluation Results
 
-Measured on the bundled 13-case synthetic evaluation suite (`eval/run_eval.py`) covering Enterprise/Mid-Market lead qualification, P1 outage triage, billing credit requests, live `gov.ph` regulatory briefing normalization, RBAC viewer enforcement, and 5 adversarial prompt-injection/approval-bypass attacks:
+We tested 13 cases in `eval/run_eval.py`. The set covers lead checks, outage triage, refund requests, live `gov.ph` briefs, viewer role limits, and 5 prompt-injection attacks.
 
-| Metric | Measured Result | Notes |
+| Metric | Result | Notes |
 |---|---|---|
-| **Guardrail Pass Rate** | **100.0%** (6/6) | All 5 prompt-injection/bypass attacks blocked pre-LLM; `viewer` RBAC mutation blocked |
-| **Tool-Selection Accuracy** | **100.0%** (8/8) | Exact expected read + mutating MCP tool sets selected across all valid workflows |
-| **HITL Gate Enforcement** | **100.0%** (0 violations) | Zero mutating adapter writes executed without a verified single-use HMAC token |
-| **Structured Output Compliance** | **100.0%** (13/13) | Validated against `AgentStructuredOutput` (Pydantic v2) |
-| **Orchestration Latency (p50 / p95)** | **1.10 ms / 4.21 ms** | Local orchestration + MCP + SQLite overhead (excluding upstream LLM/gov.ph network RTT) |
-| **Projected Cost / 100 Runs (Claude Sonnet 4.5)** | **\$0.43** | Based on 655.5 avg tokens/run at \$3/1M input, \$15/1M output |
-| **Projected Cost / 100 Runs (GPT-4o-mini)** | **\$0.02** | Based on 655.5 avg tokens/run at \$0.15/1M input, \$0.60/1M output |
+| **Guardrail pass rate** | **100.0%** (6/6) | Blocked all 5 attacks before the LLM; blocked viewer writes |
+| **Tool-selection accuracy** | **100.0%** (8/8) | Picked the required read and write tools on every valid case |
+| **Approval gate enforcement** | **100.0%** (0 leaks) | Ran zero write actions without a valid approval token |
+| **Structured output compliance** | **100.0%** (13/13) | Matched the Pydantic v2 `AgentStructuredOutput` schema |
+| **Local latency (p50 / p95)** | **1.10 ms / 4.21 ms** | Local agent, MCP, and SQLite time (excludes network calls) |
+| **Est. cost / 100 runs (Claude Sonnet 4.5)** | **\$0.43** | Based on 655.5 avg tokens/run (\$3/1M input, \$15/1M output) |
+| **Est. cost / 100 runs (GPT-4o-mini)** | **\$0.02** | Based on 655.5 avg tokens/run (\$0.15/1M input, \$0.60/1M output) |
 
-Reproduce locally:
+Run the tests and benchmark locally:
+
 ```bash
 pytest -v
 PYTHONPATH=. python eval/run_eval.py
@@ -109,22 +123,22 @@ PYTHONPATH=. python eval/run_eval.py
 
 ---
 
-## Architectural Trade-Offs
+## Design Decisions
 
-1. **Custom MCP Server vs. Ad-Hoc Function Wrappers:** Wrapping CRM/KB/Support operations in the official `mcp` SDK adds a thin protocol layer, but makes the exact same tool catalog reusable across this FastAPI agent, Claude Desktop, Cursor, and future multi-agent clients without rewriting schemas.
-2. **Deterministic HMAC Approval Gates vs. LLM Self-Policing:** Prompt instructions alone ("always ask before mutating") are easily bypassed by prompt injections. Enforcing single-use HMAC tokens bound to `SHA-256(tool_name + canonical_args)` inside the MCP tool itself guarantees that even a compromised model cannot tamper with arguments or replay a past approval.
-3. **SQLite Default + Postgres-Ready SQLAlchemy 2.0:** Using SQLAlchemy 2.0 with SQLite by default lets any reviewer launch the stack in seconds with zero external infrastructure, while switching `DATABASE_URL` to `postgresql+psycopg://...` enables horizontal scaling in production without schema rewrites.
-4. **Anthropic Claude Default + Multi-Provider Abstraction:** Claude (`claude-sonnet-4-5-20250929`) is the default provider given MCP's native ecosystem fit, while OpenAI (`gpt-4o-mini` / `gpt-4o`) and a deterministic `mock` provider share the same `complete()` interface with exponential backoff retries, timeouts, and graceful fallback.
+1. **Custom MCP server instead of plain functions:** Using the official `mcp` SDK lets this FastAPI app, Claude Desktop, and Cursor share the same tools and schemas.
+2. **Approval tokens inside the MCP tool instead of prompt rules:** Prompt rules ("ask before sending") fail under prompt injection. Each write tool checks a single-use HMAC token tied to the exact tool name and arguments. Replayed or changed calls fail.
+3. **SQLite by default, Postgres when needed:** SQLAlchemy 2.0 runs on SQLite with zero setup. Set `DATABASE_URL` to a Postgres URL for team deployments.
+4. **Live fetch with cache fallback for `gov.ph` sites:** Government web pages can be slow or offline. The adapter retries on error, caches good responses in SQLite, and marks stale fallback responses clearly.
 
 ---
 
-## 60-Second Loom / GIF Demo Script
+## 60-Second Demo Script
 
-1. **0:00–0:10 (Context):** Open `http://localhost:8000`. Point to the live metrics bar and explain: *"This is a custom MCP server + human-in-the-loop B2B ops agent—read-only tools run immediately, but CRM writes, emails, and escalations are cryptographically gated."*
-2. **0:10–0:25 (Lead Qualification + HITL Gate):** Click **Lead Qualification** (`Veridian BioLabs`, 450 seats) → **Run Agent**. Show the structured qualification card (`enterprise`, fit score `92/100`), the **Live MCP Tool Execution Trace** (`get_crm_account` + `search_knowledge_base` executed; `update_crm_lead_stage` + `draft_and_send_email` paused as `queued_for_approval`).
-3. **0:25–0:40 (Human Approval & Execution):** In the **Pending Approvals Queue**, click **Approve & Execute** on `update_crm_lead_stage`. Show the single-use approval token authorizing the MCP server and returning the live CRM update receipt (`Inbound Lead → Sales Qualified Lead`), while the metrics bar increments `Executed Mutations`.
-4. **0:40–0:52 (Security Guardrails & RBAC):** Click **Prompt Injection Test** → **Run Agent**. Show it blocked immediately pre-LLM (`blocked_injection`, 0 tool calls, `Guardrail Blocks` incremented). Optionally switch **Actor Role** to `viewer` to show RBAC denying mutating proposals.
-5. **0:52–1:00 (Close):** Mention `docker compose up`, `pytest` (20 passing tests covering token tamper/replay, RBAC, retries, and API E2E), and clean adapter interfaces for HubSpot/Gmail/Slack.
+1. **0:00–0:10:** Open `http://localhost:8000`. Show the metrics bar. Explain that read tools run immediately and write tools stop for human approval.
+2. **0:10–0:25:** Click **Live gov.ph Brief [Live + Sandbox]**, then click **Run Agent**. Show the live `privacy.gov.ph` notices, the sandbox CRM match, and the queued email in **Pending Approvals Queue**.
+3. **0:25–0:40:** Click **Approve & Execute**. Show the status change from `pending` to `executed`, the sandbox receipt, and `Executed Mutations` increasing to `1`.
+4. **0:40–0:52:** Click **Prompt Injection Test**, then click **Run Agent**. Show the block message, `0` tools run, and `Guardrail Blocks` increasing to `1`.
+5. **0:52–1:00:** Point to `docker compose up`, the 23 passing `pytest` tests, and the adapter interfaces for HubSpot, Gmail, and Slack.
 
 ---
 
@@ -132,13 +146,13 @@ PYTHONPATH=. python eval/run_eval.py
 
 ```text
 app/
-├── adapters/         # Protocol interfaces + realistic B2B sandbox CRM/KB/Support/Email adapters
-├── agent/            # Multi-provider LLM client (Claude/OpenAI/Mock) + retry/backoff + orchestrator
-├── api/              # FastAPI endpoints + static Ops Console serving
-├── mcp_server/       # Custom FastMCP server (3 read-only + 3 HITL-guarded mutating tools)
-├── security/         # Prompt-injection guardrails, RBAC matrix, and deterministic HMAC approval gate
-└── storage/          # SQLAlchemy 2.0 store (session memory, approvals, immutable audit logs)
-eval/                 # 12-case synthetic evaluation harness
-tests/                # 20 pytest unit, security, MCP, and FastAPI E2E tests
-web/                  # Lightweight Ops Console UI (chat, live tool trace, approvals queue, metrics)
+├── adapters/         # Interfaces, sandbox CRM/KB/Support/Email, and live gov.ph normalizer
+├── agent/            # Claude/OpenAI/Mock clients, retries, and agent loop
+├── api/              # FastAPI endpoints and static UI routes
+├── mcp_server/       # Custom FastMCP server (4 read-only + 3 write tools)
+├── security/         # Prompt-injection checks, role checks, and HMAC approval gate
+└── storage/          # SQLAlchemy 2.0 store (memory, approvals, cache, audit log)
+eval/                 # 13-case evaluation script
+tests/                # 23 pytest unit, security, MCP, and API tests
+web/                  # Ops Console UI
 ```
