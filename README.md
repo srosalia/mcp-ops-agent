@@ -22,10 +22,11 @@ Sales and support teams spend hours each day checking leads and support tickets 
 
 ### What This App Does
 
-- **Checks context automatically:** The agent reads CRM accounts, policy articles, recent tickets, and live `gov.ph` feeds. It returns a typed JSON summary.
+- **Checks context automatically:** The agent reads live external feeds (Government `gov.ph`, Shopping, Finance FX, Tech Status), policy articles, and sandbox CRM/ticket records. It returns a typed JSON summary.
 - **Stops unsafe changes:** The MCP server blocks `update_crm_lead_stage`, `draft_and_send_email`, and `create_support_escalation` until an `ops_manager` or `admin` approves them.
-- **Turns non-API web feeds into JSON:** The app reads live XML/HTML feeds from `privacy.gov.ph`, `gppb.gov.ph`, and `officialgazette.gov.ph`. It converts them into typed JSON, caches them in SQLite, and falls back to the cache if a site is down.
-- **Separates sandbox data from live data:** CRM, ticket, and email tools use seeded sandbox records (*Veridian BioLabs*, *Acme Logistics*, *Kestrel Retail*) behind clean Python interfaces. You can swap them for HubSpot, Gmail, or Slack.
+- **Normalizes live external feeds into one JSON schema:** The app reads 6 live public sources sorted by field — **Government (`privacy.gov.ph`, `gppb.gov.ph`, `officialgazette.gov.ph`)**, **Shopping (`dummyjson.com` retail catalog)**, **Finance (`open.er-api.com` USD/PHP FX rates)**, and **Tech Status (`githubstatus.com` incidents)** — converts them into typed Pydantic v2 JSON, caches them in SQLite, and falls back to the cache if a site is down.
+- **Interactive Guided Tour & Before → After inspector:** Open the Ops Console to filter sources by field, inspect raw vs. cleaned JSON side-by-side, switch roles (`viewer`, `ops_agent`, `ops_manager`) to test RBAC, or click **Start Guided Tour** (`← Back` / `Next →`).
+- **Separates live data from sandbox data:** External feeds run live; CRM, ticket, and email writes use seeded sandbox adapters behind clean Python interfaces so you can swap in HubSpot, Lazada/Shopify, Gmail, or Slack.
 
 ---
 
@@ -51,18 +52,21 @@ flowchart LR
 | `search_knowledge_base` | Read-only | Searches internal SLA, refund, SOC2, and lead rules |
 | `get_crm_account` | Read-only | Reads account plan, ARR, seats, and CRM stage (sandbox) |
 | `list_recent_tickets` | Read-only | Lists recent support tickets for an account (sandbox) |
-| `fetch_govph_notices` | Read-only | Reads live `gov.ph` feeds (`npc`, `gppb`, `official_gazette`) and returns typed JSON with SQLite cache |
+| `fetch_govph_notices` | Read-only | Normalizes 6 live sources by key (`npc`, `gppb`, `official_gazette`, `ecommerce_catalog`, `fx_rates`, `github_status`) into one typed JSON schema with SQLite cache |
 | `update_crm_lead_stage` | **Write (approval required)** | Changes a CRM stage after approval token check |
 | `draft_and_send_email` | **Write (approval required)** | Sends an email after approval token check |
 | `create_support_escalation` | **Write (approval required)** | Sends an escalation alert after approval token check |
 
-### Live `gov.ph` JSON API
+### Live Data Normalization API (Sorted by Field)
 
-You can call the JSON API directly without the agent:
+List all 6 live sources or query any source directly without the agent:
 
 ```bash
-curl "http://localhost:8000/api/sources/govph?source=npc&limit=3"
-curl "http://localhost:8000/api/sources/govph?source=gppb&limit=3"
+curl "http://localhost:8000/api/sources/catalog"
+curl "http://localhost:8000/api/sources/govph?source=npc&limit=3"                # Government (gov.ph)
+curl "http://localhost:8000/api/sources/govph?source=ecommerce_catalog&limit=3"  # Shopping & Retail
+curl "http://localhost:8000/api/sources/govph?source=fx_rates&limit=5"           # Finance (USD/PHP FX)
+curl "http://localhost:8000/api/sources/govph?source=github_status&limit=3"      # Tech & Cloud Status
 ```
 
 Each response includes `fetch_mode` (`live`, `sqlite_cache`, or `bundled_snapshot`), `fetched_at`, `raw_sha256`, and `stale`.
@@ -141,7 +145,7 @@ PYTHONPATH=. python eval/run_eval.py
 2. **0:10–0:25:** Click **Live NPC Privacy Brief**, then click **Run Agent**. Show the live `privacy.gov.ph` notices and the queued digest email in **Pending Approvals**.
 3. **0:25–0:40:** Click **Approve & Execute**. Show the status change from `pending` to `executed`, the sandbox email receipt, and `Executed Actions` increasing to `1`.
 4. **0:40–0:52:** Click **Live GPPB Procurement Brief** and reject the alert, then run **Prompt Injection Test** to show `0` tools run and `Blocked Prompts` increasing to `1`.
-5. **0:52–1:00:** Point to `docker compose up`, the 23 passing `pytest` tests, and the adapter interfaces for HubSpot, Gmail, and Slack.
+5. **0:52–1:00:** Point to `docker compose up`, the 25 passing `pytest` tests, GitHub Actions CI, and the adapter interfaces for HubSpot, Lazada/Shopify, Gmail, and Slack.
 
 ---
 
@@ -156,6 +160,6 @@ app/
 ├── security/         # Prompt-injection checks, role checks, and HMAC approval gate
 └── storage/          # SQLAlchemy 2.0 store (memory, approvals, cache, audit log)
 eval/                 # 13-case evaluation script
-tests/                # 23 pytest unit, security, MCP, and API tests
+tests/                # 25 pytest unit, security, MCP, normalizer, and API tests
 web/                  # Ops Console UI
 ```
