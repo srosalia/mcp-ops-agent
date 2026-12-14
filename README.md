@@ -4,6 +4,10 @@ A production-grade **custom MCP server + human-in-the-loop (HITL) B2B operations
 
 Unlike basic chatbot demos that let an LLM fire off unguarded webhooks, `mcp-ops-agent` enforces **deterministic human approval gates (single-use HMAC tokens)** at the MCP tool boundary, **RBAC + prompt-injection guardrails**, **strict structured output validation**, and **immutable token/cost/latency audit logging**—all runnable with one command (`docker compose up`).
 
+![MCP Ops Agent Live Demo](docs/mcp-ops-agent-demo.gif)
+
+*Full HD screen recording: [docs/mcp-ops-agent-demo.mp4](docs/mcp-ops-agent-demo.mp4)*
+
 ---
 
 ## Problem Statement & Business ROI
