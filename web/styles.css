@@ -372,6 +372,18 @@ body {
   color: var(--danger-ink);
 }
 
+.badge-sandbox {
+  background: #e9eef8;
+  color: var(--muted);
+  border: 1px solid var(--rule);
+}
+
+.badge-live {
+  background: #e3ebff;
+  color: var(--cobalt-dark);
+  border: 1px solid #b8c9ff;
+}
+
 .action-row {
   display: flex;
   gap: 8px;

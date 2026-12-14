@@ -70,7 +70,7 @@ async function loadApprovals() {
       return `
         <div class="card-item ${isPending ? "card-pending" : ""}">
           <div class="card-head">
-            <strong class="mono">${escapeHtml(item.tool_name)}</strong>
+            <span><strong class="mono">${escapeHtml(item.tool_name)}</strong> <span class="badge badge-sandbox">[Sandbox]</span></span>
             <span class="badge ${badgeClass}">${escapeHtml(item.status)}</span>
           </div>
           <div class="muted">Risk: <strong>${escapeHtml(item.risk_level)}</strong> · ID: <span class="mono">${escapeHtml(item.id.slice(0, 8))}</span></div>
@@ -113,10 +113,14 @@ function renderTrace(runId, trace) {
       let badgeClass = "badge-ok";
       if (step.status === "queued_for_approval") badgeClass = "badge-pending";
       if (step.status.startsWith("blocked") || step.status === "error") badgeClass = "badge-danger";
+      const isLiveGov = step.tool_name === "fetch_govph_notices";
+      const sourceBadge = isLiveGov
+        ? `<span class="badge badge-live">[Live gov.ph]</span>`
+        : `<span class="badge badge-sandbox">[Sandbox]</span>`;
       return `
         <div class="card-item">
           <div class="card-head">
-            <strong class="mono">${escapeHtml(step.tool_name)}</strong>
+            <span><strong class="mono">${escapeHtml(step.tool_name)}</strong> ${sourceBadge}</span>
             <span class="badge ${badgeClass}">${escapeHtml(step.status.replaceAll("_", " "))}</span>
           </div>
           <div>${escapeHtml(step.result_summary)} <span class="muted">(${step.latency_ms} ms)</span></div>
@@ -161,6 +165,7 @@ async function sendPrompt(message) {
     const qualHtml = out.qualification
       ? `<div class="qual-box">
            <strong>${escapeHtml(out.qualification.company_name || "Account")}</strong>
+           <span class="badge badge-sandbox">[Sandbox CRM]</span>
            · Tier: <strong>${escapeHtml(out.qualification.tier)}</strong>
            · Fit Score: <strong>${out.qualification.fit_score}/100</strong>
            · Recommended Stage: <strong>${escapeHtml(out.qualification.recommended_stage || "—")}</strong>
