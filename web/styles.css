@@ -21,6 +21,7 @@
 body {
   margin: 0;
   font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+  font-size: 0.95rem;
   color: var(--ink);
   background: var(--paper);
   line-height: 1.5;
@@ -53,7 +54,7 @@ body {
 
 .brand h1 {
   margin: 0;
-  font-size: 1.5rem;
+  font-size: 1.75rem;
   font-weight: 700;
   letter-spacing: -0.025em;
   line-height: 1.15;
@@ -170,8 +171,9 @@ body {
 
 .panel-header h2 {
   margin: 0;
-  font-size: 1.05rem;
+  font-size: 1.25rem;
   font-weight: 650;
+  letter-spacing: -0.015em;
 }
 
 .side-column {
@@ -445,7 +447,7 @@ body {
   width: 1140px;
   max-width: 94vw;
   box-shadow: 0 24px 60px rgba(10, 20, 50, 0.4);
-  border-top: 6px solid var(--cobalt);
+  border: 1px solid var(--rule);
 }
 
 .tour-diff-header {
@@ -459,7 +461,7 @@ body {
 
 .tour-diff-header h3 {
   margin: 0;
-  font-size: 1.15rem;
+  font-size: 1.35rem;
   font-weight: 700;
 }
 
