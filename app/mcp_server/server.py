@@ -66,9 +66,9 @@ def build_mcp_server(
     @mcp.tool(
         name="fetch_govph_notices",
         description=(
-            "Fetch and normalize public Philippine government notices (sources: 'npc', 'gppb', "
-            "'official_gazette') from non-API XML/HTML feeds into typed JSON with SQLite caching "
-            "and graceful fallback. Read-only."
+            "Fetch and normalize live public data sources by key into one typed JSON schema with "
+            "SQLite caching and fallback. Supported keys: Government ('npc', 'gppb', 'official_gazette'), "
+            "Shopping ('ecommerce_catalog'), Finance ('fx_rates'), Tech ('github_status'). Read-only."
         ),
     )
     async def fetch_govph_notices(

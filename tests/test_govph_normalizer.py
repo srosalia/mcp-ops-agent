@@ -5,7 +5,11 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from app.adapters.govph_normalizer import GovPhNormalizerAdapter, parse_rss_to_notices
+from app.adapters.govph_normalizer import (
+    GovPhNormalizerAdapter,
+    parse_rss_to_notices,
+    parse_source_payload,
+)
 from app.storage.database import OpsDatabase
 
 SAMPLE_RSS = """<?xml version="1.0" encoding="UTF-8"?>
@@ -105,3 +109,49 @@ def test_govph_rest_endpoint_and_agent_tool_flow(api_client: TestClient) -> None
     assert "draft_and_send_email" in tool_names
     assert "get_crm_account" not in tool_names
     assert any("privacy.gov.ph" in c for c in data["output"]["citations"])
+
+
+def test_multi_field_catalog_and_shopping_finance_parsers(api_client: TestClient) -> None:
+    cat = api_client.get("/api/sources/catalog")
+    assert cat.status_code == 200
+    body = cat.json()
+    assert body["count"] == 6
+    fields = {s["field"] for s in body["sources"]}
+    assert fields == {"government", "shopping", "finance", "tech"}
+
+    # Shopping JSON normalization
+    shop_items = parse_source_payload(
+        '{"products":[{"id":7,"title":"Canvas Backpack","price":42.5,"discountPercentage":12,"stock":4,"rating":4.8,"category":"bags","description":"Water-resistant pack."}]}',
+        source_format="ecommerce_json",
+        agency_name="Public Retail Storefront Catalog",
+        source_key="ecommerce_catalog",
+        source_url="https://dummyjson.com/products",
+    )
+    assert len(shop_items) == 1
+    assert "Canvas Backpack" in shop_items[0].title
+    assert "low_stock" in shop_items[0].categories
+
+    # Finance FX JSON normalization
+    fx_items = parse_source_payload(
+        '{"time_last_update_utc":"Mon, 14 Dec 2026 00:00:00 +0000","rates":{"PHP":58.42,"EUR":0.94}}',
+        source_format="fx_json",
+        agency_name="Live USD Exchange Rates",
+        source_key="fx_rates",
+        source_url="https://open.er-api.com/v6/latest/USD",
+    )
+    assert len(fx_items) == 2
+    assert any("USD / PHP: 58.42" in i.title for i in fx_items)
+
+    # End-to-end Shopping query through agent API
+    shop_chat = api_client.post(
+        "/api/chat",
+        json={
+            "session_id": "shop-e2e",
+            "message": "Fetch live shopping catalog prices and stock from ecommerce_catalog and draft a retail merchandising digest email for ops-team@example.com.",
+            "actor_role": "ops_agent",
+        },
+    )
+    assert shop_chat.status_code == 200
+    tools_called = {t["tool_name"] for t in shop_chat.json()["tool_trace"]}
+    assert "fetch_govph_notices" in tools_called
+    assert "draft_and_send_email" in tools_called

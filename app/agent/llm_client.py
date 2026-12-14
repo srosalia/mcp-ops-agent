@@ -563,6 +563,12 @@ def _extract_account_hint(text: str) -> str | None:
 
 
 def _detect_govph_source(lower_text: str) -> str | None:
+    if any(k in lower_text for k in ("ecommerce_catalog", "shopping", "retail", "merchandising", "storefront", "product sku")):
+        return "ecommerce_catalog"
+    if any(k in lower_text for k in ("fx_rates", "exchange rate", "usd to php", "usd/php", "currency", "treasury")):
+        return "fx_rates"
+    if any(k in lower_text for k in ("github_status", "githubstatus", "github incident", "github outage", "platform incident")):
+        return "github_status"
     if any(k in lower_text for k in ("gppb", "procurement", "bidding")):
         return "gppb"
     if any(k in lower_text for k in ("official gazette", "officialgazette", "republic act")):

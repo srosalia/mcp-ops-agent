@@ -118,6 +118,13 @@ def create_app(container: AppContainer | None = None) -> FastAPI:
     async def get_metrics() -> dict[str, Any]:
         return state.db.summary_metrics()
 
+    @app.get("/api/sources/catalog")
+    async def get_sources_catalog() -> dict[str, Any]:
+        from app.adapters.govph_normalizer import list_source_catalog
+
+        sources = list_source_catalog()
+        return {"count": len(sources), "sources": sources}
+
     @app.get("/api/sources/govph", response_model=PublicSourceResponse)
     async def normalize_govph_source(
         source: str = Query(default="npc", description="One of: npc, gppb, official_gazette"),
@@ -137,31 +144,40 @@ def create_app(container: AppContainer | None = None) -> FastAPI:
 
     @app.get("/api/sources/govph/raw")
     async def get_govph_raw_sample(
-        source: str = Query(default="npc", description="One of: npc, gppb, official_gazette"),
+        source: str = Query(default="npc", description="Registered live source key"),
     ) -> dict[str, Any]:
         import re
         from app.adapters.govph_normalizer import GOVPH_SOURCES
 
         key = source.strip().lower()
         if key not in GOVPH_SOURCES:
-            raise HTTPException(status_code=400, detail=f"Unsupported gov.ph source '{source}'")
-        url = GOVPH_SOURCES[key]["url"]
-        snippet = (
-            "<item>\n"
-            "  <title>Public Notice XML/HTML Feed</title>\n"
-            f"  <link>{url}</link>\n"
-            "  <description><![CDATA[<p>Raw HTML markup &amp; entities...</p>]]></description>\n"
-            "</item>"
-        )
+            raise HTTPException(status_code=400, detail=f"Unsupported source '{source}'")
+        meta = GOVPH_SOURCES[key]
+        url = meta["url"]
+        fmt = meta["format"]
+        snippet = f"Upstream URL: {url}\nFormat: {fmt}"
         if state.govph_adapter.live_fetch:
             try:
-                raw_xml = await state.govph_adapter._fetch_with_retries(url)
-                match = re.search(r"<item>[\s\S]*?</item>", raw_xml)
-                if match:
-                    snippet = match.group(0).strip()[:680] + "\n  ...\n</item>"
+                raw_text = await state.govph_adapter._fetch_with_retries(url)
+                if fmt == "rss_xml":
+                    match = re.search(r"<item>[\s\S]*?</item>", raw_text)
+                    snippet = (
+                        match.group(0).strip()[:680] + "\n  ...\n</item>"
+                        if match
+                        else raw_text[:680]
+                    )
+                else:
+                    snippet = raw_text.strip()[:720] + ("\n..." if len(raw_text) > 720 else "")
             except Exception:
                 pass
-        return {"source_key": key, "source_url": url, "raw_snippet": snippet}
+        return {
+            "source_key": key,
+            "agency_name": meta["agency_name"],
+            "field_label": meta["field_label"],
+            "format": fmt,
+            "source_url": url,
+            "raw_snippet": snippet,
+        }
 
     web_dir = Path(__file__).resolve().parents[2] / "web"
     if web_dir.exists():
