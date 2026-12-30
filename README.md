@@ -4,7 +4,7 @@
 
 This app is a custom MCP server and human-in-the-loop (HITL) operations agent. It uses Python 3.12, FastAPI, Pydantic v2, and the official Python `mcp` SDK.
 
-The agent reads data on its own. It stops before it changes any external record. A human manager must approve each change with a single-use approval token.
+The agent runs read tools directly and queues proposed sandbox writes for review. The demo simulates reviewer roles, so one person can propose and approve the same change. Each write tool checks a single-use approval token before execution.
 
 ![MCP Ops Agent Demo](docs/mcp-ops-agent-demo.gif)
 
@@ -23,7 +23,7 @@ Sales and support teams spend hours each day checking leads and tickets across s
 ### What This App Does
 
 - **Reads context on its own:** The agent reads live external feeds, policy articles, and sandbox CRM/ticket records. It returns a typed JSON summary.
-- **Blocks unsafe writes:** The MCP server blocks `update_crm_lead_stage`, `draft_and_send_email`, and `create_support_escalation`. An `ops_manager` or `admin` must approve each write first.
+- **Gate sandbox writes.** The API checks the reviewer role supplied in the request. It accepts decisions from `ops_manager` or `admin`. On approval, the backend issues a token for the queued call to `update_crm_lead_stage`, `draft_and_send_email` or `create_support_escalation`.
 - **Cleans 6 live feeds into one JSON schema:** Sources are grouped by field: **Government** (`privacy.gov.ph`, `gppb.gov.ph`, `officialgazette.gov.ph`), **Shopping** (`dummyjson.com`), **Finance** (`open.er-api.com`), and **Tech Status** (`githubstatus.com`). Good results are cached in SQLite as a fallback when a site is down.
 - **Lets you pick the proposed action:** Choose **Draft Email**, **Update CRM Stage**, **Create Team Alert**, or **Read Only** for each source.
 - **Shows raw vs. clean data and a guided tour:** Click **Before → After** to compare raw input with clean JSON. Switch roles (`viewer`, `ops_agent`, `ops_manager`) to test permissions. Click **Start Guided Tour** for a step-by-step walkthrough.
@@ -40,7 +40,7 @@ flowchart LR
     GUARD --> ORCH["Agent Loop<br/>(Claude / OpenAI / Mock + Retries)"]
     ORCH -->|"Read-only tools"| MCP["Custom MCP Server<br/>(Official Python mcp SDK)"]
     ORCH -->|"Write tools paused"| GATE["HITL Approval Gate<br/>(Single-Use HMAC Tokens)"]
-    GATE -->|"Manager approves"| MCP
+    GATE -->|"Approved call + token"| MCP
     MCP --> ADAPTERS["Adapters<br/>(Live: gov.ph · Shopping · FX · Tech Status<br/>Sandbox: CRM · Email · Support)"]
     ORCH --> DB["SQLite / Postgres<br/>(Memory · Approvals · Audit Log)"]
     GATE --> DB
@@ -138,7 +138,7 @@ PYTHONPATH=. python eval/run_eval.py
 
 1. **Custom MCP server instead of plain functions:** The official `mcp` SDK lets this FastAPI app, Claude Desktop, and Cursor share the same tools and schemas.
 2. **Approval tokens inside the MCP tool instead of prompt rules:** Prompt rules ("ask before sending") fail under prompt injection. Each write tool checks and consumes a single-use, 15-minute HMAC token tied to the tool name and arguments. Replayed, expired, or changed calls fail.
-3. **Simulated local RBAC, IdP-ready boundary:** The Ops Console lets you switch roles (`viewer`, `ops_agent`, `ops_manager`) to test permissions locally. In production, replace the request-body role with verified JWT/IdP claims in FastAPI middleware.
+3. **Simulated local roles.** The console lets you switch between `viewer`, `ops_agent` and `ops_manager`. The API trusts the reviewer ID and role in the request. The reviewer role defaults to `ops_manager`. Independent approval would require verifying identity and role and checking that the reviewer differs from the requester.
 4. **SQLite by default, Postgres when needed:** SQLAlchemy 2.0 runs on SQLite with zero setup. Set `DATABASE_URL` to a Postgres URL for team deployments.
 5. **Live fetch with cache fallback:** Public websites can be slow or offline. The adapter retries on error, caches good responses in SQLite, and marks stale fallbacks clearly.
 
@@ -146,9 +146,9 @@ PYTHONPATH=. python eval/run_eval.py
 
 ## Try It in 60 Seconds
 
-1. **0:00–0:10:** Open `http://localhost:8000`. Note the metrics bar. Read tools run right away. Write tools pause for human approval.
-2. **0:10–0:25:** Pick a field tab (**Government**, **Shopping**, **Finance**, or **Tech Status**). Select a source and choose a **Proposed Action** (**Draft Email**, **Update CRM Stage**, **Create Team Alert**, or **Read Only**). Click **Run Agent**.
-3. **0:25–0:40:** Click **Before → After** to compare raw source data with clean JSON. Then open **Pending Approvals** and click **Approve & Execute**. Confirm the status changes from `pending` to `executed`.
+1. **0:00–0:10:** Open `http://localhost:8000`. Leave **Role** set to `ops_agent`. Read tools run immediately. Proposed writes wait in **Pending Approvals**.
+2. **0:10–0:25:** Pick the **Government** field tab and select **Draft Email (HITL)** under **Proposed Action**. Click **Run** on a source card.
+3. **0:25–0:40:** Click **Before → After** to compare raw data with clean JSON, then close the comparison. In **Pending Approvals**, click **Switch to ops_manager**, then **Approve & Execute**. Confirm the status changes from `pending` to `executed`.
 4. **0:40–0:52:** Run a second source and click **Reject**. Next, open **Security & Sandbox** and run **Prompt Injection Guardrail**. Confirm `0` tools run and `Blocked Prompts` increases.
 5. **0:52–1:00:** Click **Start Guided Tour** (`← Back` / `Next →`) for the full walkthrough. Point to `docker compose up`, the 25 passing `pytest` tests, and green CI.
 
