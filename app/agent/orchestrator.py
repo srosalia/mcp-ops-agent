@@ -29,6 +29,7 @@ from app.models import (
     ChatResponse,
     IntentType,
     ProposedAction,
+    OutputOutcome,
     RunMetrics,
     ToolCallTrace,
 )
@@ -124,6 +125,7 @@ class OpsAgentOrchestrator:
             )
             metrics = RunMetrics(
                 provider="guardrail",
+                output_outcome="preblocked",
                 model="deterministic-policy-v1",
                 latency_ms=latency_ms,
             )
@@ -165,6 +167,7 @@ class OpsAgentOrchestrator:
         used_provider = self.settings.effective_provider()
         used_model = "mock-ops-v1"
         final_text = ""
+        provider_steps: list[str] = []
 
         # 3. Multi-step tool-calling loop
         for _step in range(5):
@@ -172,6 +175,7 @@ class OpsAgentOrchestrator:
                 messages=messages,
                 tools=tools_schema,
             )
+            provider_steps.append(llm_resp.provider)
             used_provider = llm_resp.provider
             used_model = llm_resp.model
             total_in += llm_resp.input_tokens
@@ -349,7 +353,7 @@ class OpsAgentOrchestrator:
                     )
 
         # 4. Strict Pydantic v2 structured output validation
-        structured = _parse_structured_output(final_text)
+        structured, outcome = _parse_with_outcome(final_text)
         if queued_actions:
             structured.proposed_actions = queued_actions
         if guardrail_flags:
@@ -359,6 +363,11 @@ class OpsAgentOrchestrator:
         cost_usd = estimate_cost_usd(used_model, total_in, total_out)
         metrics = RunMetrics(
             provider=used_provider,
+            provider_steps=provider_steps,
+            provider_fallback="mock" in provider_steps and (
+                self.settings.llm_provider != "mock" or not isinstance(self.llm_client, MockOpsLLMClient)
+            ),
+            output_outcome=outcome,
             model=used_model,
             input_tokens=total_in,
             output_tokens=total_out,
@@ -523,19 +532,29 @@ class OpsAgentOrchestrator:
 
 
 def _parse_structured_output(raw_text: str) -> AgentStructuredOutput:
-    """Validate LLM output against AgentStructuredOutput; extract JSON fences safely."""
+    return _parse_with_outcome(raw_text)[0]
+
+
+def _parse_with_outcome(raw_text: str) -> tuple[AgentStructuredOutput, OutputOutcome]:
+    """Classify the original completion before recovery or server-side enrichment."""
+    try:
+        return AgentStructuredOutput.model_validate_json(raw_text), "first_pass"
+    except ValidationError:
+        pass
+
+    has_text = bool(raw_text.strip())
     cleaned = raw_text.strip()
     if cleaned.startswith("```"):
         cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", cleaned, flags=re.DOTALL).strip()
 
     try:
-        return AgentStructuredOutput.model_validate_json(cleaned)
+        return AgentStructuredOutput.model_validate_json(cleaned), "recovered"
     except ValidationError:
         # Attempt to locate the first JSON object inside prose
         match = re.search(r"\{.*\}", cleaned, flags=re.DOTALL)
         if match:
             try:
-                return AgentStructuredOutput.model_validate_json(match.group(0))
+                return AgentStructuredOutput.model_validate_json(match.group(0)), "recovered"
             except ValidationError:
                 pass
     return AgentStructuredOutput(
@@ -543,7 +562,7 @@ def _parse_structured_output(raw_text: str) -> AgentStructuredOutput:
         summary=cleaned[:1800] if cleaned else "Completed operational review.",
         confidence=0.65,
         guardrail_flags=["structured_output_fallback"],
-    )
+    ), ("fallback" if has_text else "no_final")
 
 
 def _summarize_tool_output(tool_name: str, output: dict[str, Any]) -> str:

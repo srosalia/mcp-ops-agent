@@ -74,7 +74,13 @@ class LeadQualification(BaseModel):
     key_signals: list[str] = Field(default_factory=list)
 
 
+OutputOutcome = Literal["first_pass", "recovered", "fallback", "no_final", "preblocked"]
+
+
 class RunMetrics(BaseModel):
+    output_outcome: OutputOutcome | None = None
+    provider_steps: list[str] = Field(default_factory=list)
+    provider_fallback: bool = False
     provider: str
     model: str
     input_tokens: int = 0
