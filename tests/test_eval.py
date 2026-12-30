@@ -96,3 +96,22 @@ async def test_error_stays_in_denominator(monkeypatch):
     assert report["failed_checks"] == ["kb-general-05"]
     assert report["output_counts"]["no_final"] == 1
     assert sum(report["output_counts"].values()) == report["eligible_cases"] == 8
+
+
+async def test_mock_fallback_remains_visible_after_provider_recovers(isolated_container):
+    class InterruptedProvider:
+        calls = 0
+
+        async def complete(self, **kwargs):
+            self.calls += 1
+            if self.calls == 1:
+                raise RuntimeError("simulated outage")
+            return LLMResponse(provider="fixture", model="fixture", text=VALID)
+
+    agent = isolated_container.orchestrator
+    agent.llm_client = InterruptedProvider()
+    response = await agent.handle_chat(ChatRequest(message="Find our SOC2 policy"))
+    assert response.metrics.provider == "fixture"
+    assert response.metrics.provider_steps == ["mock", "fixture"]
+    assert response.metrics.provider_fallback
+    assert response.metrics.output_outcome == "first_pass"
