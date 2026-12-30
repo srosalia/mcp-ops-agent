@@ -65,6 +65,8 @@ async def test_orchestrator_fallback_when_primary_llm_fails(
         )
     )
     assert resp.metrics.provider == "mock"
+    assert resp.metrics.provider_fallback
+    assert "mock" in resp.metrics.provider_steps
     assert resp.output.qualification is not None
     assert resp.output.qualification.account_id == "acc-veridian-002"
 

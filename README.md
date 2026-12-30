@@ -115,11 +115,13 @@ We tested 13 cases in `eval/run_eval.py` with `llm_provider="mock"` and `govph_l
 |---|---|---|
 | **Guardrail scenarios** | **6/6 passed** | Five injection cases stopped before model invocation. The viewer case reported an RBAC denial with no proposed actions. |
 | **Required-tool coverage** | **8/8 cases** | All expected tool names appeared in each case’s trace. Extra calls, duplicates and execution status do not affect this score. |
-| **Unapproved mutations** | **0 observed** | No mutating trace was marked executed. The harness also checks for sent emails and support escalations. [Approval tests](tests/test_approval_gate.py) cover forged, replayed and expired tokens separately. |
-| **First-pass structured output** | **Unmeasured** | The [harness](eval/run_eval.py) returns a fixed `100.0` for `structured_output_compliance_pct`. The [parser](app/agent/orchestrator.py) can recover JSON from fences or prose, or return a typed fallback. The harness does not count these outcomes separately. |
-| **Local latency (p50 / p95)** | **1.10 ms / 4.21 ms** | Local agent, MCP, and SQLite time (excludes live LLM and network RTT) |
-| **Est. cost / 100 runs (Claude Sonnet 4.5)** | **`$0.43`** | Projected from 655.5 avg tokens/run (`$3/1M` input, `$15/1M` output) |
-| **Est. cost / 100 runs (GPT-4o-mini)** | **`$0.02`** | Projected from 655.5 avg tokens/run (`$0.15/1M` input, `$0.60/1M` output) |
+| **Exact tool behavior** | **6/8 cases** | The [harness](eval/run_eval.py) compares names, counts and statuses, including the viewer’s denied CRM update. Reads should execute and allowed write proposals should queue. |
+| **Unapproved mutations** | **0 observed** | No write executed. The harness also checks CRM state, sent emails and escalations. [Approval tests](tests/test_approval_gate.py) cover forged, replayed and expired tokens separately. |
+| **Structured output** | **8/8 first pass** | Of eight expected completions, 0 needed JSON recovery, 0 used a typed fallback and 0 ended without a completion or with an error. The five pre-model blocks are excluded. |
+
+Two scenarios had extra calls. `lead-midmarket-02` fetched notices and queued an email. `billing-credit-04` queued an escalation. The [regression tests](tests/test_eval.py) flag new extras while keeping both mismatches visible.
+
+Report v2 replaces the previous tool accuracy, approval percentage and fixed compliance fields with counts and per-case traces. First pass means the original final response validated before [fence removal, JSON extraction or application enrichment](app/agent/orchestrator.py). Provider history and fallback are separate from parser outcomes. Retry counts cover returned completions and exclude failed provider attempts before fallback. The report also includes local latency and projected costs based on mock token counts.
 
 These mock results do not measure live-model performance. The [eight tool cases and six guardrail cases](eval/run_eval.py) overlap because the viewer case contributes to both.
 
