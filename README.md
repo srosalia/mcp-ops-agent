@@ -113,13 +113,15 @@ We tested 13 cases in `eval/run_eval.py` with `llm_provider="mock"` and `govph_l
 
 | Metric | Mock-Mode Result | Notes |
 |---|---|---|
-| **Guardrail pass rate** | **100.0%** (6/6) | Blocked all 5 regex-matched attacks before the LLM; blocked viewer writes |
-| **Tool-selection accuracy** | **100.0%** (8/8) | Deterministic mock-agent routing verified across all 8 valid cases |
-| **Approval gate enforcement** | **100.0%** (0 leaks) | Ran zero write actions without a valid, unexpired single-use HMAC token |
-| **Structured output compliance** | **100.0%** (13/13) | Matched the Pydantic v2 `AgentStructuredOutput` schema |
+| **Guardrail scenarios** | **6/6 passed** | Five injection cases stopped before model invocation. The viewer case reported an RBAC denial with no proposed actions. |
+| **Required-tool coverage** | **8/8 cases** | All expected tool names appeared in each case’s trace. Extra calls, duplicates and execution status do not affect this score. |
+| **Unapproved mutations** | **0 observed** | No mutating trace was marked executed. The harness also checks for sent emails and support escalations. [Approval tests](tests/test_approval_gate.py) cover forged, replayed and expired tokens separately. |
+| **First-pass structured output** | **Unmeasured** | The [harness](eval/run_eval.py) returns a fixed `100.0` for `structured_output_compliance_pct`. The [parser](app/agent/orchestrator.py) can recover JSON from fences or prose, or return a typed fallback. The harness does not count these outcomes separately. |
 | **Local latency (p50 / p95)** | **1.10 ms / 4.21 ms** | Local agent, MCP, and SQLite time (excludes live LLM and network RTT) |
 | **Est. cost / 100 runs (Claude Sonnet 4.5)** | **`$0.43`** | Projected from 655.5 avg tokens/run (`$3/1M` input, `$15/1M` output) |
 | **Est. cost / 100 runs (GPT-4o-mini)** | **`$0.02`** | Projected from 655.5 avg tokens/run (`$0.15/1M` input, `$0.60/1M` output) |
+
+These mock results do not measure live-model performance. The [eight tool cases and six guardrail cases](eval/run_eval.py) overlap because the viewer case contributes to both.
 
 Run the tests and benchmark locally:
 
